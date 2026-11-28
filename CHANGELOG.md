@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **README: clear output section:** a new section shows STE80 (three rules and a before/after example) and the output ladder (rungs, triggers and one example request each). It ends with the `ste-lint` command and the skills that run it.
 - **Skills lint what they write:** `/preview`, `/handoff`, `/checkpoint` and `/gatekeeper` now write their documents in STE80. When the CLI exists, each one runs `moskills ste-lint --glossary` on its files. The agent fixes the errors in its own lines and leaves the other lines. A lint error does not change the `/gatekeeper` verdict.
 
 ## 0.10.0

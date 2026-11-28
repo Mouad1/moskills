@@ -107,6 +107,48 @@ flowchart LR
 | "Is the calendar module done?" | `/gatekeeper` | Every check and the visual check must pass. Then you accept the module. |
 | "No, we always use pnpm here." | `/learn` | The agent records the rule in `tasks/lessons.md`. |
 
+## Clear output: STE80 and the output ladder
+
+Agents often write long, vague text, or draw a diagram where one sentence is enough. moskills gives them two rules for everything that they write for a reader.
+
+### STE80: short, literal text
+
+STE80 is a subset of ASD-STE100, the Simplified Technical English of aircraft maintenance manuals.
+
+- A step has 20 words or fewer. Other sentences have 25 words or fewer.
+- A step gives one action, in the imperative and the active voice.
+- One term names one concept. The project glossary lists the words to avoid.
+
+```text
+Before: It might be a good idea to run the tests again once the config has been updated, just to be safe.
+After:  Update the config. Then run the tests again.
+```
+
+STE80 applies to specs, plans, handoffs, reports, PR descriptions and skill steps. It does not apply to chat replies or code.
+
+### The output ladder: text first, a picture only when it helps
+
+The agent starts with text. It goes up one rung only when a named trigger applies.
+
+| Rung | Trigger | Output | Example request |
+|---|---|---|---|
+| 1. Text | Default | STE80 text | "Is the calendar module done?" |
+| 2. Diagram | 3 or more connected parts: a flow, a structure, dependencies | Mermaid diagram and text | "How do the modules depend on each other?" |
+| 3. Page | You must change a value to see the result | One HTML page with sliders (`/playground`) | "I can't picture how the price changes with the duration." |
+| 4. Animation | A change over time that a still picture cannot show | Not available yet | — |
+
+When two rungs apply, the agent uses the lower rung. Each diagram or page comes with text that gives the conclusion.
+
+### The check
+
+`moskills ste-lint` checks any Markdown file against the STE80 rules:
+
+```sh
+moskills ste-lint --glossary docs/glossary.md docs/*.md
+```
+
+`/preview`, `/handoff`, `/checkpoint`, `/gatekeeper` and `/project-dna` run this check on the files that they write. The moskills skills, standard and README pass it too. Details: [STE80 and the output ladder](docs/ste80.md).
+
 ## What `init` adds to your project
 
 - **Rules** in `.claude/standard/`, imported by `CLAUDE.md`. `moskills sync` upgrades them.

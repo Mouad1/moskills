@@ -786,6 +786,8 @@ test_documentation_exists() {
   assert_contains "$ROOT_DIR/README.md" '## What `init` adds to your project'
   assert_heading_before "$ROOT_DIR/README.md" '## Install' '## What starts each skill'
   assert_heading_before "$ROOT_DIR/README.md" '## Scenario 1: a new project without a UI' '## Scenario 2: a project with a UI'
+  assert_heading_before "$ROOT_DIR/README.md" '## Scenario 2: a project with a UI' '## Clear output: STE80 and the output ladder'
+  assert_contains "$ROOT_DIR/README.md" '### The output ladder: text first, a picture only when it helps'
   assert_not_contains "$ROOT_DIR/README.md" 'tasks/todo.md'
   assert_contains "$ROOT_DIR/.gitignore" 'tasks/'
   assert_contains "$ROOT_DIR/.gitignore" 'docs/superpowers/'
