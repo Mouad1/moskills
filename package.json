@@ -1,6 +1,6 @@
 {
   "name": "moskills",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "description": "Rules, skills and hooks that make an AI coding agent agree on the work, prove each step, and stop before it says done.",
   "license": "MIT",
   "author": "Mouad Belghiti",
