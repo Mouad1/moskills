@@ -1,6 +1,6 @@
 # moskills: install once, ask normally
 
-Status: [moskills 0.9.4 is published on npm](https://www.npmjs.com/package/moskills/v/0.9.4) (2026-11-23), with the run-state engine. The packed tarball installed into a fresh prefix on Debian 13 and ran `init`, `doctor` and `run-state init` before publishing. For a safe, complete trial, follow the [A–Z testing walkthrough](testing-from-a-to-z.md).
+Status: [moskills 0.10.1 is published on npm](https://www.npmjs.com/package/moskills/v/0.10.1) (2026-11-28). Git has a `v0.10.0` tag, but npm never got 0.10.0. Before the publish, the full test suite passed on Linux, and a dry run from the `v0.10.1` tag packed 146 files. For a safe, complete trial, follow the [A–Z testing walkthrough](testing-from-a-to-z.md).
 
 ## Install and use
 
