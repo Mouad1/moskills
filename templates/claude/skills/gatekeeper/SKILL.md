@@ -23,6 +23,8 @@ Primary goal: Validate work before completion.
 7. Update `Validation History` in `.claude/STATE.md` from the brief. Do not edit inside the generated Run proof block; it already holds the automated results.
    - Update Finished and Still not done in `tasks/todo.md`.
    - Reuse the existing headings. Do not create a second history.
+   - Write the history entry in STE80. When the command exists, lint the file: `moskills ste-lint --glossary .claude/STATE.md .claude/STATE.md`.
+   - Fix each error in your entry. A lint error does not change the verdict.
 
 ## Concise report
 

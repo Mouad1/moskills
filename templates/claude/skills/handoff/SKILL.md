@@ -22,6 +22,8 @@ headings as `/checkpoint`, so the next agent reads one place, not two.
 4. Update `Current run` in `.claude/STATE.md`: set **Status** (awaiting user, blocked, or parked) and **Next action / blocker** from the brief.
 5. Append one entry titled `Handoff` under the existing `Checkpoints` heading, using the format below. Do not create a separate handoff file.
 6. Keep enough detail that another agent can continue without reading the full chat.
+7. Write the entry in STE80. When the command exists, lint the file: `moskills ste-lint --glossary .claude/STATE.md .claude/STATE.md`.
+   - Fix each error in your entry. Leave the other lines as they are.
 
 ## Format
 

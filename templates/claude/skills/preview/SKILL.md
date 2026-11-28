@@ -46,6 +46,9 @@ If the request is really several independent projects, say so, agree on an order
    - Bring only the user's-call points to the user, in one message, most important first.
    - Without a subagent tool, read the spec yourself as that builder. Record the limitation.
 7. **Self-review spec** — fix placeholders, contradictions, ambiguity, and scope creep inline.
+   - Write the spec and the PRD in STE80, the Writing section of the standard.
+   - When the command exists, lint them: `moskills ste-lint --glossary .claude/STATE.md docs/specs/<spec>.md docs/prd.md`.
+   - Fix each error in the lines that you wrote. Leave the other lines as they are.
 8. **Confirm only missing design approval** — ask only when user authorization does not yet cover this design.
    - Present one concrete spec, with the short list of calls you made and the rule IDs that it adds or changes. Ask once before implementation.
    - Do not ask for approval per section, or for a second approval of the same design.
