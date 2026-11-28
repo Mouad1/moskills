@@ -6,7 +6,7 @@
   "author": "Mouad Belghiti",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Mouad1/moskills.git"
+    "url": "git+https://github.com/Mouad1/moskills.git"
   },
   "homepage": "https://github.com/Mouad1/moskills#readme",
   "engines": {
