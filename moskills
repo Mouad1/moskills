@@ -1101,7 +1101,7 @@ cmd_context() {
   fi
   if [ -z "$lines$run" ]; then
     [ "$EVENT" = SessionStart ] || return 0
-    context_json 'moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone, even when another skill pack drives ideation or planning.'
+    context_json 'moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
     return 0
   fi
   if [ -n "$lines" ] && [ -n "$run" ]; then lines="$lines
