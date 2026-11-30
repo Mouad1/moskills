@@ -24,20 +24,23 @@ Use installed skills when available. If a capability or tool is unavailable, per
 
 ## Stages and gates
 
-This standard controls the flow of non-trivial work, even when another skill pack is installed. A helper skill may do the work of a stage; the gate at the end of the stage belongs to this standard. These instructions come from the project's CLAUDE.md, so they take precedence over the rules a helper skill has for passing work on.
+This standard controls the flow of non-trivial work, also when another skill pack is installed. The moskills skill of a stage does the work of that stage, and the gate at the end of the stage belongs to this standard. These instructions come from the project's CLAUDE.md. They take precedence over the rules of another skill pack for choosing a skill and for passing work on.
 
-| Stage | Helper when installed | moskills skill | Gate before the next stage |
+The driver is the skill pack that does the work of the stages. The project sets it with `"driver"` in `.moskills.json`: `moskills` (the default) or `superpowers`. With no `"driver"` line, the driver is `moskills`.
+
+| Stage | moskills skill | Gate before the next stage | Helper, only when the driver is `superpowers` |
 | --- | --- | --- | --- |
-| Idea to spec | `superpowers:brainstorming` | `/preview` | Human: the user approves the spec, `docs/prd.md` changes and the new rules in `docs/rules.md` (now `accepted`). Record the spec path under Agreed scope in `tasks/todo.md`; checkpoint. |
-| Spec to plan | `superpowers:writing-plans` | `/modular-build` or the plan in `tasks/todo.md` | Human: the user approves the plan. Record its path; start the run with `run-state init --rules <ids>` using the plan's tasks, and link each task to the rule IDs it proves. |
-| Build a task | `superpowers:test-driven-development` | `/tdd` | Behavior: the task's check passes through `run-state wrap`. Then propose a commit for that task. |
-| UI change | the same build helper | `/tdd`, `/preview` for states to look at | Visual: a screenshot or browser check through `run-state wrap`, or the user looks at the states and says yes. |
-| Module or feature done | none | `/gatekeeper` | Human: the user approves the result, then `run-state accept`; `run-state done` must exit 0. |
-| Pause | none | `/handoff` | `.claude/STATE.md` holds Finished, Still not done, and the exact next step. |
+| Idea to spec | `/preview` | Human: the user approves the spec, `docs/prd.md` changes and the new rules in `docs/rules.md` (now `accepted`). Record the spec path under Agreed scope in `tasks/todo.md`; checkpoint. | `superpowers:brainstorming` |
+| Spec to plan | `/modular-build` or the plan in `tasks/todo.md` | Human: the user approves the plan. Record its path; start the run with `run-state init --rules <ids>` using the plan's tasks, and link each task to the rule IDs it proves. | `superpowers:writing-plans` |
+| Build a task | `/tdd` | Behavior: the task's check passes through `run-state wrap`. Then propose a commit for that task. | `superpowers:test-driven-development` |
+| UI change | `/tdd`, `/preview` for states to look at | Visual: a screenshot or browser check through `run-state wrap`, or the user looks at the states and says yes. | the same build helper |
+| Module or feature done | `/gatekeeper` | Human: the user approves the result, then `run-state accept`; `run-state done` must exit 0. | none |
+| Pause | `/handoff` | `.claude/STATE.md` holds Finished, Still not done, and the exact next step. | none |
 
-- When a helper skill finishes or hands off to another skill, return to this table before invoking anything else. Run the gate, then pick the next stage's helper or moskills skill.
-- Use a helper only for its own stage. A helper can keep its progress ledger, for example `.superpowers/sdd/`. The ledger never replaces `.claude/STATE.md` and `tasks/todo.md`. Mirror each milestone there: spec approved, plan approved, task proven, before a long wait, and at session end.
-- Without a helper, use the moskills skill for the stage. The gates are the same either way.
+- When the driver is `moskills`, use the moskills skill for each stage. Do not invoke a skill of another pack for a stage, unless the user names that skill in the request.
+- When the driver is `superpowers`, the helper does the work of its stage and no other stage. When a helper skill finishes or hands off to another skill, return to this table before invoking anything else. Run the gate, then pick the next stage's skill.
+- A helper can keep its progress ledger, for example `.superpowers/sdd/`. The ledger never replaces `.claude/STATE.md` and `tasks/todo.md`. Mirror each milestone there: spec approved, plan approved, task proven, before a long wait, and at session end.
+- The gates are the same with each driver.
 
 ### Product reference and rules
 
@@ -50,7 +53,7 @@ This standard controls the flow of non-trivial work, even when another skill pac
 
 ```mermaid
 flowchart LR
-  Idea --> |helper or /preview| Spec
+  Idea --> |/preview| Spec
   Spec --> |Human gate| Plan
   Plan --> |Human gate, run-state init| Build[Build a task]
   Build --> |Behavior gate, propose commit| Next{More tasks?}
