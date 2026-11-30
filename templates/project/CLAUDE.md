@@ -3,6 +3,7 @@
 Describe work in ordinary language. Apply relevant workflow capabilities automatically; no command names or template setup are required from the user.
 
 <!-- moskills:begin (managed imports - do not edit inside markers) -->
+Skill routing: in this project the moskills standard chooses the skill for each stage of work (idea, plan, build, bug, done, pause). The driver is `"driver"` in `.moskills.json`; with no such line it is `moskills`. When the driver is `moskills`, use the moskills skills, also when another skill pack says to use its own skills first.
 @.claude/standard/base.md
 @.claude/standard/session-protocol.md
 <!-- moskills:end -->

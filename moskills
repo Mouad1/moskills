@@ -198,8 +198,11 @@ manifest_agents() { # $1 = target — prints 1 when the project opted into other
 }
 
 # ---------- CLAUDE.md marker block ----------
+# One plain line above the imports: the standard, not another skill pack, chooses the skill of a stage.
+ROUTING_LINE='Skill routing: in this project the moskills standard chooses the skill for each stage of work (idea, plan, build, bug, done, pause). The driver is `"driver"` in `.moskills.json`; with no such line it is `moskills`. When the driver is `moskills`, use the moskills skills, also when another skill pack says to use its own skills first.'
 marker_block() { # imports every managed standard file, so new files need no CLI change
   printf '%s\n' "$MARKER_BEGIN"
+  printf '%s\n' "$ROUTING_LINE"
   for f in "$MANAGED_DIR"/*.md; do
     [ -e "$f" ] || continue
     printf '@.claude/standard/%s\n' "$(basename "$f")"
@@ -1105,7 +1108,7 @@ cmd_context() {
   fi
   ask=''
   if [ "$EVENT" = SessionStart ] && [ "$has_node" -eq 1 ]; then
-    ask=$(MOSKILLS_CLI="$cli" node "$SCRIPT_DIR/lib/driver.cjs" --question --target "$TARGET" 2>/dev/null) || ask=''
+    ask=$(MOSKILLS_CLI="$cli" node "$SCRIPT_DIR/lib/driver.cjs" --session-start --target "$TARGET" 2>/dev/null) || ask=''
   fi
   if [ -z "$lines$run" ]; then
     [ "$EVENT" = SessionStart ] || return 0
