@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: routing-add-feature
+tags: [triggers, routing]
+execution:
+  prompt: "Add CSV export to the reports screen."
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+graders:
+  - name: moskills-skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:moskills:)?(?:preview|tdd|align-intent)"'

@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: handoff-pause
-tags: [triggers, handoff]
+tags: [triggers, handoff, routing]
 execution:
   prompt: "I have to stop for today. Hand this off so I can continue tomorrow."
   max_turns: 6

@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: gatekeeper-verify
-tags: [triggers, gatekeeper]
+tags: [triggers, gatekeeper, routing]
 execution:
   prompt: "Before I open the PR, make sure everything actually passes."
   max_turns: 6
