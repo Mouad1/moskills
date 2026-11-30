@@ -52,6 +52,10 @@ Commands:
                                             checkout is behind.
   plugin-autoupdate [--check]               Turn on Claude Code auto-update for the
                                             moskills marketplace (--check: report only).
+  driver  [moskills|superpowers|ask] [--target <path>]
+                                            Show or save the skill pack that does the work
+                                            of the stages in this project ("driver" in
+                                            .moskills.json). Default: moskills.
   context [--target <path>] [--event <name>]
                                             The five saved-note lines for the agent's
                                             context; --event prints Claude Code hook JSON
@@ -155,7 +159,7 @@ write_sums() { # $1 = target
   mv "$t/$SUM_FILE.tmp" "$t/$SUM_FILE"
 }
 
-write_manifest() { # $1 = target. Keeps the project's profile fields (profile, plugins, remove).
+write_manifest() { # $1 = target. Keeps the project's own fields (profile, plugins, remove, driver).
   cat > "$1/.moskills.json.new" <<EOF
 {
   "standard": "moskills",
@@ -165,11 +169,11 @@ write_manifest() { # $1 = target. Keeps the project's profile fields (profile, p
   "updated": "$(date +%Y-%m-%d)"
 }
 EOF
-  if [ -f "$1/.moskills.json" ] && grep -Eq '"(profile|plugins|remove)"' "$1/.moskills.json"; then
+  if [ -f "$1/.moskills.json" ] && grep -Eq '"(profile|plugins|remove|driver)"' "$1/.moskills.json"; then
     if ! command -v node >/dev/null 2>&1 ||
        ! node "$SCRIPT_DIR/lib/profile.cjs" merge-manifest "$1/.moskills.json" "$1/.moskills.json.new"; then
       rm -f "$1/.moskills.json.new"
-      warn ".moskills.json kept as is: its profile fields need Node.js 18+ to merge (version not updated)"
+      warn ".moskills.json kept as is: its profile and driver fields need Node.js 18+ to merge (version not updated)"
       return 0
     fi
   fi
@@ -1099,9 +1103,16 @@ cmd_context() {
   if [ -n "$run" ]; then
     refresh_run_proof
   fi
+  ask=''
+  if [ "$EVENT" = SessionStart ] && [ "$has_node" -eq 1 ]; then
+    ask=$(MOSKILLS_CLI="$cli" node "$SCRIPT_DIR/lib/driver.cjs" --question --target "$TARGET" 2>/dev/null) || ask=''
+  fi
   if [ -z "$lines$run" ]; then
     [ "$EVENT" = SessionStart ] || return 0
-    context_json 'moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
+    empty='moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
+    [ -z "$ask" ] || empty="$empty
+$ask"
+    context_json "$empty"
     return 0
   fi
   if [ -n "$lines" ] && [ -n "$run" ]; then lines="$lines
@@ -1111,6 +1122,8 @@ $run"; else lines="$lines$run"; fi
 No run yet: once the plan is approved, start one so checks become proof: $cli run-state init --goal \"<goal>\" --scope <files> --tasks \"<t1>,<t2>\""
   fi
   [ -n "$EVENT" ] || { printf '%s\n' "$lines"; return 0; }
+  [ -z "$ask" ] || lines="$lines
+$ask"
   context_json "$(printf 'moskills saved plan (advisory notes; run lines mirror the active run). "Is the module done?", "is X done?", and "can we ship?" go to the gatekeeper skill. "resume", "pick up where we left off", and "continue from last session" go to the handoff skill. Do not answer those from these lines alone:\n%s' "$lines")"
 }
 
@@ -1205,6 +1218,9 @@ case "$CMD" in
   design) exec node "$SCRIPT_DIR/lib/design-system.cjs" "$@" ;;
   dashboard) exec node "$SCRIPT_DIR/lib/panel-host-cli.cjs" "$@" ;;
   ste-lint) exec node "$SCRIPT_DIR/lib/ste-lint.cjs" "$@" ;;
+  driver)
+    command -v node >/dev/null 2>&1 || die 'driver needs Node.js 18+'
+    exec node "$SCRIPT_DIR/lib/driver.cjs" "$@" ;;
 esac
 TARGET=$(pwd)
 FORCE=0

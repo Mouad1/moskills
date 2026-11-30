@@ -8,7 +8,8 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const cli = path.join(root, 'moskills');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills context '));
-const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1' };
+// An empty Claude Code config folder: the plugins of this machine must not change the output.
+const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1', CLAUDE_CONFIG_DIR: path.join(scratch, 'claude-config') };
 delete env.MOSKILLS_NO_CONTEXT;
 test.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
