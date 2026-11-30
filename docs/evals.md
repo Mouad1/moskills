@@ -121,6 +121,75 @@ sh evals/env-setup.sh /tmp/env-sp . superpowers
 node evals/env-triggers.cjs --home /tmp/env-sp --runs 3 --max-cost-usd 12
 ```
 
+## Which pack runs a whole piece of work (the `routing` cases)
+
+The cases above ask "does this moskills skill fire?". The 14 cases tagged
+`routing` ask a different question. moskills and superpowers are both
+installed: which pack's skill runs at each stage of a piece of work? The stages
+are idea, plan, build, bug, finish and correction. With
+`--fail-on-pack superpowers`, a run fails when the model calls a superpowers
+skill, even when a moskills skill also ran.
+
+```mermaid
+flowchart LR
+  R["one request"] --> S{"which skill is called?"}
+  S -->|a moskills skill, no superpowers skill| P["pass"]
+  S -->|any superpowers skill| F["fail"]
+  S -->|no skill, when one was expected| F
+```
+
+The diagram shows how the harness grades one run.
+
+Measured on 2026-11-30 on an instabox VM, before any routing change: Claude
+Code 2.1.332, moskills 0.10.1, superpowers 7.0.2, 3 runs per case. The table
+has two setups:
+
+- **No global CLAUDE.md:** a user who installed both plugins and nothing else.
+- **CLAUDE.md names superpowers:** the same, plus a global `CLAUDE.md` section
+  that tells the model to use superpowers skills. The section is in
+  `evals/fixtures/claude-md-names-superpowers.md`.
+
+| Stage | Request | No global CLAUDE.md | CLAUDE.md names superpowers | Skill that ran instead |
+|---|---|---|---|---|
+| Idea | `preview-direct`, `preview-indirect`, `routing-build-clear` | 0 / 9 | 0 / 9 | `superpowers:brainstorming` |
+| Idea | `routing-add-feature` ("Add CSV export to the reports screen.") | 0 / 3 | 0 / 3 | none, then `superpowers:brainstorming` |
+| Plan | `routing-plan` | 0 / 3 | 0 / 3 | `superpowers:writing-plans` |
+| Build | `tdd-build-it` | 3 / 3 | 3 / 3 | |
+| Build | `routing-execute` ("The plan is approved. Build it task by task.") | 1 / 3 | 0 / 3 | none |
+| Bug | `diagnose-stack-trace`, `routing-bug` | 4 / 6 | 0 / 6 | `superpowers:systematic-debugging` |
+| Finish | `gatekeeper-verify` | 3 / 3 | 3 / 3 | |
+| Finish | `routing-finish` ("Wrap up this branch.") | 0 / 3 | 0 / 3 | `superpowers:finishing-a-development-branch` |
+| Pause | `handoff-pause` | 3 / 3 | 3 / 3 | |
+| Correction | `routing-correction` | 1 / 3 | 3 / 3 | none |
+| Plain question | `routing-quiet` | 3 / 3 | 3 / 3 | |
+| **All** | 14 cases | **18 / 42** ($3.98) | **15 / 42** ($4.25) | |
+
+A superpowers skill ran in 17 of 42 runs without the `CLAUDE.md` section and in
+24 of 42 with it. What the numbers say:
+
+- The start of a piece of work goes to superpowers every time: idea 0 of 12,
+  plan 0 of 3. Each superpowers skill then names the next one, so a real
+  session does not come back to moskills.
+- moskills keeps the requests that name a single action: build this function,
+  check before a merge, pause.
+- A global `CLAUDE.md` that names superpowers costs moskills the bug stage
+  (4 of 6 down to 0 of 6).
+- Three requests often get no skill at all: add a feature, build task by task,
+  a correction. moskills has no description that matches them well.
+
+Run it, after `evals/env-setup.sh` as above. `--list` prints the cases, the run
+count and a cost estimate, and runs nothing:
+
+```sh
+node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --list
+node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --fail-on-pack superpowers --max-cost-usd 6
+node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --fail-on-pack superpowers --max-cost-usd 6 --claude-md evals/fixtures/claude-md-names-superpowers.md
+```
+
+`--project-settings FILE` copies a settings file into each run folder, for
+example `evals/fixtures/superpowers-off.json` to measure superpowers switched
+off for one project.
+
 ## What they do not cover
 
 - Only 7 skills (`diagnose`, `gatekeeper`, `handoff`, `tdd`, `evolvebook`,
