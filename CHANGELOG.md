@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The standard keeps its stages:** the moskills skill of each stage now does the work, also when superpowers is installed. A superpowers skill is the helper of a stage only when `.moskills.json` has `"driver": "superpowers"`. Before, the stage table named the superpowers skill first for three stages. The `/preview` description and the session-start reminder no longer tell the agent to let another skill pack run a stage. Measured before this change, with both plugins installed: moskills ran 18 of 42 routing runs (`docs/evals.md`).
+
 ## 0.10.1
 
 - **README: clear output section:** a new section shows STE80 (three rules and a before/after example) and the output ladder (rungs, triggers and one example request each). It ends with the `ste-lint` command and the skills that run it.
