@@ -1,6 +1,6 @@
 ---
 name: preview
-description: "Use when: an idea is vague, or a new feature, app or project needs a design before coding. Sizes the work, asks one question at a time, plays understanding back, and writes a spec that an independent builder reads before the user approves it. If another brainstorming skill is already running, let it finish and record its spec path instead of starting a second session."
+description: "Use when: an idea is vague, or a new feature, app or project needs a design before coding. Sizes the work, asks one question at a time, plays understanding back, and writes a spec that an independent builder reads before the user approves it."
 ---
 
 # Preview
