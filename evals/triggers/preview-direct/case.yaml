@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: preview-direct
-tags: [triggers, core, situation, preview]
+tags: [triggers, core, situation, preview, routing]
 execution:
   prompt: "I have an idea for a habit tracker app. Help me design it before we write any code."
   max_turns: 6

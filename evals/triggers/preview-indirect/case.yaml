@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: preview-indirect
-tags: [triggers, harder, situation, preview]
+tags: [triggers, harder, situation, preview, routing]
 execution:
   prompt: "Thinking about adding team workspaces to the product. Not sure yet what it should look like."
   max_turns: 6

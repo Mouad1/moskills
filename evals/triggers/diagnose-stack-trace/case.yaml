@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: diagnose-stack-trace
-tags: [triggers, diagnose]
+tags: [triggers, diagnose, routing]
 execution:
   prompt: "npm test fails: AssertionError [ERR_ASSERTION]: 200 !== 800 at Object.<anonymous> (price.test.cjs:5:8). Why?"
   max_turns: 6
