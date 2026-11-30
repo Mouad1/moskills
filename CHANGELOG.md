@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Routing lines:** when superpowers is installed next to moskills, the session start of a project with the standard now says in one plain line which pack does each stage. With the driver `moskills` (the default) the line names the moskills skill of each stage and says not to invoke a superpowers skill for it, unless the user names that skill. The managed block of the project `CLAUDE.md` has a new `Skill routing:` line; `moskills sync` adds it to existing projects. Projects without the standard get nothing.
 - **The standard keeps its stages:** the moskills skill of each stage now does the work, also when superpowers is installed. A superpowers skill is the helper of a stage only when `.moskills.json` has `"driver": "superpowers"`. Before, the stage table named the superpowers skill first for three stages. The `/preview` description and the session-start reminder no longer tell the agent to let another skill pack run a stage. Measured before this change, with both plugins installed: moskills ran 18 of 42 routing runs (`docs/evals.md`).
 - **Driver setting:** `moskills driver [moskills|superpowers|ask]` shows or saves the skill pack that does the work of the stages in a project (`"driver"` in `.moskills.json`). `ask` makes the agent ask the user at each stage. When moskills and superpowers are both installed and the project has no saved driver, the session start tells the agent to ask the user once and save the answer. `moskills sync` keeps the saved value.
 
