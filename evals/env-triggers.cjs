@@ -7,6 +7,10 @@
 //
 // Usage: node evals/env-triggers.cjs --home DIR [--runs 3] [--tag T] [--case GLOB]
 //                                    [--max-cost-usd 10] [--out FILE.json]
+//                                    [--fail-on-pack NAME]     a run fails when any skill of that plugin is called
+//                                    [--project-settings FILE] copied to .claude/settings.local.json of each run folder
+//                                    [--claude-md FILE]        written as the global CLAUDE.md of the test home
+//                                    [--list]                  print the cases, the run count and a cost estimate; run nothing
 // No dependencies. Needs `claude` on PATH and a credential in the environment.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,7 +18,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 function args(argv) {
-  const o = { runs: 3, tags: [], maxCost: Infinity, cases: path.join(__dirname, 'triggers') };
+  const o = { runs: 3, tags: [], forbid: [], maxCost: Infinity, cases: path.join(__dirname, 'triggers') };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = argv[i + 1];
     if (a === '--home') { o.home = v; i++; }
@@ -24,6 +28,10 @@ function args(argv) {
     else if (a === '--max-cost-usd') { o.maxCost = Number(v); i++; }
     else if (a === '--out') { o.out = v; i++; }
     else if (a === '--cases-dir') { o.cases = v; i++; }
+    else if (a === '--fail-on-pack') { o.forbid.push(v); i++; }
+    else if (a === '--project-settings') { o.projectSettings = v; i++; }
+    else if (a === '--claude-md') { o.claudeMd = v; i++; }
+    else if (a === '--list') { o.list = true; }
     else throw new Error(`unknown argument: ${a}`);
   }
   if (!o.home) throw new Error('--home DIR is required');
@@ -56,8 +64,32 @@ function readCase(file) {
   };
 }
 
-function runOnce(c, home) {
+// First line of a CLAUDE.md this harness wrote into a test home, so it removes only its own file.
+const CLAUDE_MD_MARKER = '<!-- written by evals/env-triggers.cjs -->';
+// Measured on 2026-11-24 next to superpowers: 87 runs cost $9.07 (docs/evals.md).
+const COST_PER_RUN_USD = 0.1;
+
+// Gives the run folder the project settings under test (for example a plugin switched off for this project).
+function prepareCwd(cwd, projectSettings) {
+  if (!projectSettings) return;
+  fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
+  fs.copyFileSync(projectSettings, path.join(cwd, '.claude', 'settings.local.json'));
+}
+
+// Sets, or clears, the global CLAUDE.md of the test home. A file without the marker is never touched.
+function prepareHome(home, claudeMd) {
+  const file = path.join(home, '.claude', 'CLAUDE.md');
+  if (claudeMd) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${CLAUDE_MD_MARKER}\n${fs.readFileSync(claudeMd, 'utf8')}`);
+  } else if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').startsWith(CLAUDE_MD_MARKER)) {
+    fs.unlinkSync(file);
+  }
+}
+
+function runOnce(c, home, projectSettings) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'env-trigger-'));
+  prepareCwd(cwd, projectSettings);
   const res = spawnSync('claude', [
     '-p', '--output-format', 'stream-json', '--verbose',
     '--max-turns', String(c.maxTurns), '--allowed-tools', c.tools.join(',')
@@ -84,7 +116,9 @@ function runOnce(c, home) {
   return out;
 }
 
-function grade(c, skills) {
+function grade(c, skills, forbid = []) {
+  // A forbidden plugin fails the run as soon as one of its skills is called, whatever else ran.
+  if (skills.some((s) => s.includes(':') && forbid.includes(s.split(':')[0]))) return false;
   // Only moskills skills count: another plugin's skill of the same name firing
   // (superpowers:writing-skills) is recorded in the report but never passes a case.
   const ours = skills.filter((s) => s.startsWith('moskills:'));
@@ -99,15 +133,22 @@ function main() {
   const cases = fs.readdirSync(o.cases).sort()
     .map((d) => path.join(o.cases, d, 'case.yaml')).filter((f) => fs.existsSync(f)).map(readCase)
     .filter((c) => o.tags.every((t) => c.tags.includes(t)) && (!glob || glob.test(c.name)));
-  const report = { home: o.home, startedAt: new Date().toISOString(), plugins: null, cost: 0, partial: false, cases: [] };
+  if (o.list) {
+    const runs = cases.length * o.runs;
+    console.log([...cases.map((c) => `${c.name}  [${c.tags.join(', ')}]`), '',
+      `${cases.length} cases × ${o.runs} runs = ${runs} runs, about $${(runs * COST_PER_RUN_USD).toFixed(2)} (at $${COST_PER_RUN_USD.toFixed(2)} per run)`].join('\n'));
+    return;
+  }
+  prepareHome(o.home, o.claudeMd);
+  const report = { home: o.home, forbid: o.forbid, projectSettings: o.projectSettings || null, claudeMd: o.claudeMd || null, startedAt: new Date().toISOString(), plugins: null, cost: 0, partial: false, cases: [] };
   for (const c of cases) {
     const row = { name: c.name, prompt: c.prompt, passed: 0, runs: [] };
     for (let i = 0; i < o.runs; i++) {
       if (report.cost >= o.maxCost) { report.partial = true; break; }
-      const r = runOnce(c, o.home);
+      const r = runOnce(c, o.home, o.projectSettings);
       report.plugins = report.plugins || r.plugins;
       report.cost += r.cost;
-      const ok = !r.error && grade(c, r.skills);
+      const ok = !r.error && grade(c, r.skills, o.forbid);
       row.passed += ok ? 1 : 0;
       row.runs.push({ passed: ok, skills: r.skills, cost: r.cost, error: r.error, maxTurns: !!r.maxTurns });
       process.stderr.write(`${c.name} ${i + 1}/${o.runs}: ${ok ? 'pass' : 'FAIL'} [${r.skills.join(', ') || 'no skill'}]${r.maxTurns ? ' (max turns)' : ''}${r.error ? ' ERROR ' + r.error : ''}\n`);
@@ -128,4 +169,5 @@ function main() {
   process.exitCode = total === runs && !report.partial ? 0 : 1;
 }
 
-main();
+if (require.main === module) main();
+module.exports = { args, readCase, grade, prepareCwd, prepareHome, CLAUDE_MD_MARKER, COST_PER_RUN_USD };
