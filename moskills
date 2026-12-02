@@ -81,6 +81,11 @@ Commands:
   ste-lint [--warn] [--avoid <t>=<use>] <file|dir>...
                                             STE80 writing rules (docs/ste80.md) for
                                             Markdown: errors exit 1 unless --warn.
+  release-notes [<version>] [--check] [--cut <version>]
+                                            GitHub release text from the CHANGELOG.md
+                                            section of <version>; --check exits 1 when
+                                            it is missing or empty; --cut renames
+                                            "## Unreleased". Format: docs/release-notes.md
   dashboard [--panels <dir>]... [--port <n>] Local dashboard of plug-in panels
                                             (127.0.0.1 only). Run: moskills dashboard --help
 
@@ -1205,6 +1210,7 @@ case "$CMD" in
   design) exec node "$SCRIPT_DIR/lib/design-system.cjs" "$@" ;;
   dashboard) exec node "$SCRIPT_DIR/lib/panel-host-cli.cjs" "$@" ;;
   ste-lint) exec node "$SCRIPT_DIR/lib/ste-lint.cjs" "$@" ;;
+  release-notes) exec node "$SCRIPT_DIR/lib/release-notes.cjs" "$@" ;;
 esac
 TARGET=$(pwd)
 FORCE=0
