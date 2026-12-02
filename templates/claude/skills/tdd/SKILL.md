@@ -22,6 +22,26 @@ Red -> Green -> Refactor
 5. Run the test again.
 6. Refactor only after tests are green.
 7. Record commands run in `/checkpoint` or `/gatekeeper` when relevant.
+8. When the behavior adds an entry point or data that a user owns, add the abuse cases below.
+
+## Abuse Cases
+
+A scanner reads code; only a test shows what the running code allows. Add abuse cases when the behavior adds or changes one of these:
+
+- An entry point: an HTTP route, an RPC or GraphQL handler, a webhook, a queue consumer, or a command that acts on stored data.
+- Data that a user owns, or an action that only some users can do.
+- A token or an action that must work only once: a password reset, an invite, a payment, a coupon.
+
+For each item that applies, write the test before the code:
+
+1. Call the entry point without identity. Expect a refusal and no data.
+2. Call it as user A with the ID of a resource of user B. Expect not found or forbidden, and no data of user B.
+3. Send invalid input straight to the entry point, past the UI. Expect a refusal with a generic error.
+4. Use a single-use token or action twice. Expect the second use to fail.
+
+- Skip a case that does not apply, and write the reason in the task notes.
+- Run each abuse case through `run-state wrap` like any other check, so the proof stays current.
+- Keep the abuse cases in the suite. When a later change breaks one of them, the build fails.
 
 ## Good Tests
 
