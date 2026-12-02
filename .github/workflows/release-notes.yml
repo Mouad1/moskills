@@ -1,0 +1,52 @@
+name: release notes
+
+# Every pushed version tag gets a GitHub release whose text is the matching
+# CHANGELOG.md section (node lib/release-notes.cjs). Run it by hand to write
+# or refresh the page of an older tag. The tag is read from env, never pasted
+# into the script, so a crafted input cannot run shell code.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish the release page for (for example v0.10.1)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check the tag name
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "not a version tag: $TAG" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Write the release text from CHANGELOG.md
+        run: node lib/release-notes.cjs "${TAG#v}" --tag "$TAG" > "$RUNNER_TEMP/notes.md"
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ github.event.repository.name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" --verify-tag --title "$NAME ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

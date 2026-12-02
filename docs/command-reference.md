@@ -142,6 +142,7 @@ Rules:
 - Confirm the test fails for the right reason.
 - Implement the smallest fix.
 - Run the test again before claiming success.
+- When the behavior adds an entry point or data that a user owns, add the abuse cases: no identity, another user's ID, invalid input sent past the UI, a single-use token used twice ([security](security.md)).
 
 ## /diagnose
 
@@ -485,12 +486,14 @@ Project (add `--target <path>`, default is the current folder):
 |---|---|
 | `moskills init [--agents] [--no-hooks]` | Install the standard; `--agents` adds `.agents/skills/` and `AGENTS.md`; `--no-hooks` skips the Git pre-commit guard |
 | `moskills sync [--agents] [--force]` | Upgrade managed files to the installed version. Keeps the profile fields of `.moskills.json` and, when the project has a profile, writes its plugins into `enabledPlugins` in `.claude/settings.json` ([profiles](profiles.md)) |
-| `moskills doctor` | Report drift (version, edited or missing managed files) and, per gate, whether it is a `hard` lock (git pre-commit, CI), `soft` (Claude Code hook only) or `missing`. Fails when runs exist and a plain git commit is not checked for proof. Also checks the installed plugins against the project profile and fails on a missing, extra or out-of-range plugin or an unknown preset; proposes a preset when the project has no profile ([profiles](profiles.md)) |
+| `moskills doctor` | Report drift (version, edited or missing managed files) and, per gate, whether it is a `hard` lock (git pre-commit, CI), `soft` (Claude Code hook only) or `missing`. Fails when runs exist and a plain git commit is not checked for proof. Prints the `secret-scan` lock, fails when an env file tracked by git holds a secret value, and warns when `.env` is not ignored. Also checks the installed plugins against the project profile and fails on a missing, extra or out-of-range plugin or an unknown preset; proposes a preset when the project has no profile ([profiles](profiles.md)) |
 | `moskills status [--verbose]` | Five advisory saved-note lines, plus the active run's progress when a run exists; `--verbose` also shows installation details |
 | `moskills context [--event <name>]` | The same five lines for the agent's context; with `--event UserPromptSubmit` or `SessionStart`, Claude Code hook JSON. Silent when nothing is recorded or `MOSKILLS_NO_CONTEXT=1` |
 | `moskills notice [--hook]` | One line when the project version differs from the installed one, or a newer moskills is on GitHub (checked daily) |
 | `moskills version-check [--hook] [--release <x.y.z>]` | Local `VERSION` vs origin's default branch, commits behind, latest tag (never fails). `--release` also reads npm and exits 1 when the version is not new, its tag exists, or the checkout is behind |
 | `moskills ste-lint [--warn] [--avoid <term>=<use>] [--glossary <file>] <file\|dir>...` | STE80 writing rules for Markdown: S1/S2 sentence length and S7 avoided terms are errors (exit 1 unless `--warn`); S3–S6 are warnings. `--glossary` reads `shared-language` entries (`Term:` / `Avoid Saying:`) |
+| `moskills release-notes [<version>] [--check] [--cut <version>]` | Print the GitHub release text for a version from its `CHANGELOG.md` section: headings one level up, an install line (npm packages), a compare link to the previous tag. `--check` exits 1 when the section is missing or empty; `--cut` renames `## Unreleased` to the version ([release notes](release-notes.md)) |
+| `moskills secret-scan [--staged\|--tracked-env\|--scanner]` | Refuse a commit that adds a secret; the Git pre-commit guard runs it on the staged lines. Built-in patterns always run, gitleaks too when installed. Values are never printed in full. `--tracked-env` scans env files that git tracks (doctor runs it). Skip one line with a `moskills-allow-secret` comment; skip the check with `MOSKILLS_NO_SECRET_SCAN=1` ([security](security.md)) |
 | `moskills plugin-autoupdate [--check]` | Turn on (or check) Claude Code auto-update for the moskills marketplace |
 
 Project status reads saved notes without changing files or checking evidence:
