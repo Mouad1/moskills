@@ -85,6 +85,17 @@ Commands:
   ste-lint [--warn] [--avoid <t>=<use>] <file|dir>...
                                             STE80 writing rules (docs/ste80.md) for
                                             Markdown: errors exit 1 unless --warn.
+  release-notes [<version>] [--check] [--cut <version>]
+                                            GitHub release text from the CHANGELOG.md
+                                            section of <version>; --check exits 1 when
+                                            it is missing or empty; --cut renames
+                                            "## Unreleased". Format: docs/release-notes.md
+  secret-scan [--staged|--tracked-env|--scanner]
+                                            Refuse a commit that adds a secret (the Git
+                                            pre-commit hook runs it). Built-in patterns,
+                                            plus gitleaks when installed. Values are
+                                            never printed in full. Off with
+                                            MOSKILLS_NO_SECRET_SCAN=1.
   dashboard [--panels <dir>]... [--port <n>] Local dashboard of plug-in panels
                                             (127.0.0.1 only). Run: moskills dashboard --help
 
@@ -562,13 +573,42 @@ host_hooks() { # 0 when this CLI is a plugin install whose hooks steer Claude Co
   [ "${MOSKILLS_DISTRIBUTION:-}" != npm ] && [ -f "$SCRIPT_DIR/hooks/hooks.json" ]
 }
 
-proof_check_found() { # $1 = target: can the pre-commit hook find lib/commit-gate.cjs?
-  if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/commit-gate.cjs" ]; then return 0; fi
+lib_found() { # $1 = target, $2 = file in lib/: can the pre-commit hook find it?
+  if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/$2" ]; then return 0; fi
   if [ -f "$1/.claude/hooks/moskills-root" ]; then
     root=$(sed -n '1p' "$1/.claude/hooks/moskills-root" | tr -d '\r')
-    [ -n "$root" ] && [ -f "$root/lib/commit-gate.cjs" ] && return 0
+    [ -n "$root" ] && [ -f "$root/lib/$2" ] && return 0
   fi
   command -v moskills >/dev/null 2>&1
+}
+
+proof_check_found() { # $1 = target: can the pre-commit hook find lib/commit-gate.cjs?
+  lib_found "$1" commit-gate.cjs
+}
+
+secret_lock() { # $1 = target; prints "<level> (<how>)". Only the git hook enforces it.
+  t=$1
+  why=''
+  if ! git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
+    why='not a git repository'
+  else
+    hook=$(git -C "$t" rev-parse --git-path hooks/pre-commit 2>/dev/null)
+    case "$hook" in /*) ;; *) hook="$t/$hook" ;; esac
+    if [ ! -f "$hook" ] || ! grep -q 'agent-guard' "$hook"; then
+      why='no git pre-commit hook; run moskills init without --no-hooks'
+    elif ! grep -q 'secret-scan' "$t/.claude/hooks/agent-guard.sh" 2>/dev/null; then
+      why='pre-commit hook does not scan for secrets; run moskills sync'
+    elif ! command -v node >/dev/null 2>&1; then
+      why='node not found; the secret scan needs Node.js 18+'
+    elif ! lib_found "$t" secret-scan.cjs; then
+      why='pre-commit hook cannot find the secret scan; run moskills sync or set MOSKILLS_ROOT'
+    fi
+  fi
+  if [ -z "$why" ]; then
+    printf 'hard (git pre-commit, %s)\n' "$(node "$SCRIPT_DIR/lib/secret-scan.cjs" --scanner 2>/dev/null || printf 'built-in')"
+  else
+    printf 'missing (%s)\n' "$why"
+  fi
 }
 
 commit_lock() { # $1 = target; prints "<level> (<how>)"
@@ -655,6 +695,16 @@ cmd_doctor() {
          issues=1
        fi ;;
   esac
+  secrets_out=''
+  if command -v node >/dev/null 2>&1 && git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
+    sstatus=0
+    secrets_out=$(cd "$t" && MOSKILLS_NO_SECRET_SCAN=0 node "$SCRIPT_DIR/lib/secret-scan.cjs" --tracked-env 2>&1) || sstatus=$?
+    [ "$sstatus" -eq 0 ] || issues=1
+    if ! git -C "$t" check-ignore -q --no-index .env 2>/dev/null; then
+      secrets_out="$secrets_out
+secrets: .env is not ignored by git; add .env to .gitignore"
+    fi
+  fi
   if command -v node >/dev/null 2>&1; then
     pstatus=0
     profile_out=$(node "$SCRIPT_DIR/lib/profile.cjs" check "$t" 2>&1) || pstatus=$?
@@ -667,7 +717,11 @@ cmd_doctor() {
   printf '%s\n' "$profile_out" | while IFS= read -r line; do
     [ -n "$line" ] && printf '%-20s %s\n' "$name" "$line"
   done
+  printf '%s\n' "$secrets_out" | while IFS= read -r line; do
+    if [ -n "$line" ]; then printf '%-20s %s\n' "$name" "$line"; fi
+  done
   printf '%-20s lock commit-proof: %s\n' "$name" "$commit"
+  printf '%-20s lock secret-scan: %s\n' "$name" "$(secret_lock "$t")"
   printf '%-20s lock ci-proof: %s\n' "$name" "$(ci_lock "$t")"
   printf '%-20s lock visual-flag: %s\n' "$name" "$(visual_lock)"
   # informational only: never changes the drift result
@@ -1221,6 +1275,8 @@ case "$CMD" in
   design) exec node "$SCRIPT_DIR/lib/design-system.cjs" "$@" ;;
   dashboard) exec node "$SCRIPT_DIR/lib/panel-host-cli.cjs" "$@" ;;
   ste-lint) exec node "$SCRIPT_DIR/lib/ste-lint.cjs" "$@" ;;
+  release-notes) exec node "$SCRIPT_DIR/lib/release-notes.cjs" "$@" ;;
+  secret-scan) exec node "$SCRIPT_DIR/lib/secret-scan.cjs" "$@" ;;
   driver)
     command -v node >/dev/null 2>&1 || die 'driver needs Node.js 18+'
     exec node "$SCRIPT_DIR/lib/driver.cjs" "$@" ;;
