@@ -85,3 +85,30 @@ test('--list prints the cases, the run count and a cost estimate, and runs nothi
   assert.match(res.stdout, /2 cases × 3 runs = 6 runs/);
   assert.match(res.stdout, /about \$0\.60/);
 });
+
+test('args: --standard is read, and is off by default', () => {
+  assert.equal(h.args(['--home', '/h', '--standard']).standard, true);
+  assert.equal(h.args(['--home', '/h']).standard, false);
+});
+
+test('prepareCwd with the standard: the run folder is a moskills project with the routing line and no saved driver', () => {
+  const dir = tmp(), home = tmp();
+  h.prepareCwd(dir, undefined, { standard: true, home });
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, '.moskills.json'), 'utf8'));
+  assert.equal(manifest.standard, 'moskills');
+  assert.equal(manifest.driver, undefined, 'the default driver is measured, so none is saved');
+  assert.match(fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8'), /Skill routing:/);
+  assert.ok(fs.existsSync(path.join(dir, '.claude', 'STATE.md')));
+  // the project settings still land next to the standard
+  const both = tmp(), src = path.join(tmp(), 'off.json');
+  fs.writeFileSync(src, '{"enabledPlugins":{}}');
+  h.prepareCwd(both, src, { standard: true, home });
+  assert.ok(fs.existsSync(path.join(both, '.moskills.json')));
+  assert.equal(fs.readFileSync(path.join(both, '.claude', 'settings.local.json'), 'utf8'), '{"enabledPlugins":{}}');
+});
+
+test('prepareCwd without the standard leaves the run folder empty', () => {
+  const dir = tmp();
+  h.prepareCwd(dir, undefined, { standard: false, home: tmp() });
+  assert.deepEqual(fs.readdirSync(dir), []);
+});

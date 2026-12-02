@@ -10,6 +10,7 @@
 //                                    [--fail-on-pack NAME]     a run fails when any skill of that plugin is called
 //                                    [--project-settings FILE] copied to .claude/settings.local.json of each run folder
 //                                    [--claude-md FILE]        written as the global CLAUDE.md of the test home
+//                                    [--standard]              each run folder is a project with the moskills standard (moskills init)
 //                                    [--list]                  print the cases, the run count and a cost estimate; run nothing
 // No dependencies. Needs `claude` on PATH and a credential in the environment.
 const fs = require('node:fs');
@@ -18,7 +19,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 function args(argv) {
-  const o = { runs: 3, tags: [], forbid: [], maxCost: Infinity, cases: path.join(__dirname, 'triggers') };
+  const o = { runs: 3, tags: [], forbid: [], standard: false, maxCost: Infinity, cases: path.join(__dirname, 'triggers') };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = argv[i + 1];
     if (a === '--home') { o.home = v; i++; }
@@ -32,6 +33,7 @@ function args(argv) {
     else if (a === '--project-settings') { o.projectSettings = v; i++; }
     else if (a === '--claude-md') { o.claudeMd = v; i++; }
     else if (a === '--list') { o.list = true; }
+    else if (a === '--standard') { o.standard = true; }
     else throw new Error(`unknown argument: ${a}`);
   }
   if (!o.home) throw new Error('--home DIR is required');
@@ -69,8 +71,16 @@ const CLAUDE_MD_MARKER = '<!-- written by evals/env-triggers.cjs -->';
 // Measured on 2026-11-24 next to superpowers: 87 runs cost $9.07 (docs/evals.md).
 const COST_PER_RUN_USD = 0.1;
 
-// Gives the run folder the project settings under test (for example a plugin switched off for this project).
-function prepareCwd(cwd, projectSettings) {
+// Gives the run folder what is under test: the moskills standard (as `moskills init` installs it,
+// with no saved driver), and project settings (for example a plugin switched off for this project).
+function prepareCwd(cwd, projectSettings, { standard = false, home } = {}) {
+  if (standard) {
+    const res = spawnSync('sh', [path.join(__dirname, '..', 'moskills'), 'init', '--no-hooks', '--target', cwd], {
+      encoding: 'utf8', timeout: 120000,
+      env: { ...process.env, ...(home ? { HOME: home } : {}), MOSKILLS_NO_UPDATE_CHECK: '1' }
+    });
+    if (res.status !== 0) throw new Error(`moskills init failed in ${cwd}: ${res.stderr || res.stdout}`);
+  }
   if (!projectSettings) return;
   fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
   fs.copyFileSync(projectSettings, path.join(cwd, '.claude', 'settings.local.json'));
@@ -87,9 +97,9 @@ function prepareHome(home, claudeMd) {
   }
 }
 
-function runOnce(c, home, projectSettings) {
+function runOnce(c, home, projectSettings, standard) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'env-trigger-'));
-  prepareCwd(cwd, projectSettings);
+  prepareCwd(cwd, projectSettings, { standard, home });
   const res = spawnSync('claude', [
     '-p', '--output-format', 'stream-json', '--verbose',
     '--max-turns', String(c.maxTurns), '--allowed-tools', c.tools.join(',')
@@ -140,12 +150,12 @@ function main() {
     return;
   }
   prepareHome(o.home, o.claudeMd);
-  const report = { home: o.home, forbid: o.forbid, projectSettings: o.projectSettings || null, claudeMd: o.claudeMd || null, startedAt: new Date().toISOString(), plugins: null, cost: 0, partial: false, cases: [] };
+  const report = { home: o.home, forbid: o.forbid, projectSettings: o.projectSettings || null, standard: o.standard, claudeMd: o.claudeMd || null, startedAt: new Date().toISOString(), plugins: null, cost: 0, partial: false, cases: [] };
   for (const c of cases) {
     const row = { name: c.name, prompt: c.prompt, passed: 0, runs: [] };
     for (let i = 0; i < o.runs; i++) {
       if (report.cost >= o.maxCost) { report.partial = true; break; }
-      const r = runOnce(c, o.home, o.projectSettings);
+      const r = runOnce(c, o.home, o.projectSettings, o.standard);
       report.plugins = report.plugins || r.plugins;
       report.cost += r.cost;
       const ok = !r.error && grade(c, r.skills, o.forbid);
