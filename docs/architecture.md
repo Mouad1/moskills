@@ -299,6 +299,15 @@ task normally. Instructions provide serial or manual fallbacks when a host lacks
 required tools, with unavailable checks reported as unknown. Actual instruction
 loading and host behavior still require observation.
 
+OpenCode V2 is a native project adapter, not a compatibility shim. `--opencode`
+writes `.opencode/commands/`, `.opencode/plugins/moskills/`, `.agents/skills/`
+and the managed `AGENTS.md` block, and remembers the opt-in in `.moskills.json`.
+The plugin calls the same CLI entry points as the other hosts. Context and
+notice become system text. Commit-gate can deny a shell commit. Visual-flag
+marks a UI edit. These are soft gates; the Git pre-commit hook stays the hard
+gate. The adapter does not edit `opencode.json(c)` or duplicate skills under
+`.opencode/skills/`. Host boundaries are in [hosts.md](hosts.md).
+
 The target initialization experience should detect supported hosts and ask only
 material project-specific questions rather than repeating decisions already made.
 
@@ -327,6 +336,7 @@ and external publication require applicable user authorization.
 - [x] Versioned managed rules, installer tools and optional staged-file guard.
 - [x] Installation safety: ownership, initialization reruns and managed-file inventory checks.
 - [x] Copied portable routing instructions with disclosed host-capability fallbacks.
+- [x] Native OpenCode V2 commands, plugin soft gates and project opt-in.
 - [x] Evolvebook helper and book templates included in package distribution.
 - [x] npm/npx packaging and local packed-install lifecycle tests.
 - [x] Preview companion with local HTML and live reload.

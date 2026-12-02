@@ -9,13 +9,14 @@ owned by the tool (`.claude/standard/`, commands, skills, guard hook) that
 upgrades rewrite, plus project seeds you own (`CLAUDE.md`, `.claude/STATE.md`,
 `tasks/`) that are created once and never touched again.
 
-Pick your route. Neither needs a manual clone.
+Pick your route. None of them needs a manual clone.
 
 | You use | Install |
 |---|---|
 | Claude Code | the plugin, below |
+| OpenCode V2 | the CLI opt-in, see [OpenCode V2](#opencode-v2) |
 | Antigravity, Codex, other agents | one terminal line, see [Other agents](#other-agents-antigravity-codex-) |
-| Both | both; they share nothing and do not conflict |
+| More than one | install each; they share the project standard and do not conflict |
 
 ### Claude Code
 
@@ -133,6 +134,51 @@ install whatever branch happens to be checked out. The session-start notice,
 other than GitHub, with the commands to switch back. Set
 `MOSKILLS_LOCAL_PLUGIN=1` to silence that warning while you develop on purpose.
 
+## OpenCode V2
+
+OpenCode V2 discovers project commands in `.opencode/commands/`, local plugins
+in `.opencode/plugins/`, skills in `.agents/skills/`, and instructions in
+`AGENTS.md`. moskills writes each of those directly; it does not edit
+`opencode.json(c)` and does not duplicate skills under `.opencode/skills/`.
+
+```sh
+npm install -g moskills
+cd your-project && moskills init --opencode
+```
+
+`--opencode` implies `--agents`, so the same command also installs the project
+skills and the managed `AGENTS.md` block. On an existing project, use
+`moskills sync --opencode`. The opt-in is remembered as `"opencode": true` in
+`.moskills.json`, so later plain `moskills sync` runs keep the native assets.
+
+The native layer has three parts:
+
+- `.opencode/commands/*.md` mirrors the moskills slash commands with OpenCode
+  frontmatter and `$ARGUMENTS`.
+- `.agents/skills/` holds the project skills that OpenCode discovers.
+- `.opencode/plugins/moskills/index.js` is auto-discovered by OpenCode. It calls
+  the installed CLI for `context`, `notice`, `commit-gate`, and `visual-flag`.
+  Saved notes and version notices join the model context once per session. A
+  `git commit` is denied only when `commit-gate` returns deny JSON. A successful
+  UI edit runs `visual-flag`.
+
+These plugin hooks are **soft gates**. They apply while OpenCode is the host.
+The Git pre-commit hook remains the hard gate for every terminal commit and
+every other agent. If the plugin cannot start the CLI, it fails open and does
+not deny the action.
+
+To install commands without the plugin, add `--no-opencode-plugin`:
+
+```sh
+moskills init --opencode --no-opencode-plugin
+```
+
+`--no-hooks` is separate: it skips only the Git pre-commit wrapper. On a machine
+with `~/.config/opencode`, `moskills link` also links the global skills into
+`~/.config/opencode/skills`; `moskills unlink` removes only moskills links.
+Start a new OpenCode session after `init` or `sync` so it loads the new commands
+and plugin.
+
 ## Other agents (Antigravity, Codex, …)
 
 moskills skills are plain `SKILL.md` folders, so any agent that reads that
@@ -148,7 +194,7 @@ It downloads moskills to `~/.moskills` (with git when available, otherwise a
 plain download), adds the `moskills` command to `~/.local/bin`, then asks up to
 three questions. Enter accepts the default (yes):
 
-1. Link moskills to the agents it found (Antigravity, Codex)?
+1. Link moskills to the agents it found (Antigravity, Codex, OpenCode)?
 2. Back up and replace old copies of moskills skills? (only asked if some exist)
 3. Set up evolvebooks in `~/.evolvebooks`? (skipped when already configured)
 4. Claude Code found: install the moskills plugin there too? (only asked if `claude` is installed)
@@ -174,6 +220,7 @@ Where the skills go:
 |---|---|
 | Antigravity | `~/.gemini/config/skills/` |
 | Codex (and `.agents` readers) | `~/.agents/skills/` |
+| OpenCode V2 | `~/.config/opencode/skills/` |
 
 They are links to `~/.moskills`, so every update reaches every agent at once.
 Folders that are not moskills links are never touched without your yes; old
@@ -186,9 +233,13 @@ moskills init --agents     # or: moskills sync --agents on an existing project
 ```
 
 This also writes `.agents/skills/` and a managed block in `AGENTS.md`, which
-Antigravity and Codex read at the start of a session. The block tells the
-agent to run `moskills notice`, so version drift is reported there too.
+Antigravity, Codex and OpenCode read at the start of a session. The block tells
+the agent to run `moskills notice`, so version drift is reported there too.
 `moskills init` suggests `--agents` when it sees an `AGENTS.md` or another agent.
+
+For native OpenCode V2 commands and soft-gate hooks, use
+`moskills init --opencode` instead. It implies `--agents`; see
+[OpenCode V2](#opencode-v2).
 
 The project must be the agent's workspace. The Antigravity IDE does this when
 you open the folder; the `agy` CLI does not use the current directory by
@@ -312,6 +363,15 @@ tasks/                  # seeded todo + lessons files, project-owned
         evolvebook.sh   # helper: home, index, repeat check, record, link, export
   hooks/
     agent-guard.sh
+.agents/
+  skills/             # with --agents or --opencode
+.opencode/            # with --opencode
+  commands/
+    tdd.md            # OpenCode frontmatter + $ARGUMENTS
+    ...
+  plugins/
+    moskills/
+      index.js        # auto-discovered soft gates
 .git/
   hooks/
     pre-commit        # skipped with --no-hooks
@@ -327,7 +387,9 @@ From one project: remove `.claude/` and `.moskills.json` from the target project
 moskills marker block (between `<!-- moskills:begin -->` and
 `<!-- moskills:end -->`) from the root `CLAUDE.md` — the rest of that file and
 `tasks/` are yours to keep. With `--agents`, also remove `.agents/skills/` and
-the marker block in `AGENTS.md`. If the Git hook was installed, remove
+the marker block in `AGENTS.md`. With `--opencode`, also remove
+`.opencode/commands/` and `.opencode/plugins/moskills/` (then keep any other
+commands or plugins you added there). If the Git hook was installed, remove
 `.git/hooks/pre-commit` only if it is the moskills wrapper and not a custom
 project hook.
 

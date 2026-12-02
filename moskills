@@ -18,6 +18,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
 STANDARD_VERSION=$(cat "$SCRIPT_DIR/VERSION")
 MANAGED_DIR="$SCRIPT_DIR/templates/managed"
 LEGACY_DIR="$SCRIPT_DIR/templates/claude"
+OPENCODE_DIR="$SCRIPT_DIR/templates/opencode"
 PROJECT_TPL="$SCRIPT_DIR/templates/project"
 EVOLVEBOOK="$LEGACY_DIR/skills/evolvebook/scripts/evolvebook.sh"
 CLAUDE_BIN=${MOSKILLS_CLAUDE:-claude}
@@ -34,9 +35,11 @@ usage() {
 Usage: moskills <command> [options]
 
 Commands:
-  init    [--target <path>] [--no-hooks] [--agents] [--force]
+  init    [--target <path>] [--no-hooks] [--agents] [--opencode]
+          [--no-opencode-plugin] [--force]
                                             Install the standard into a project.
-  sync    [--target <path>] [--force] [--agents]
+  sync    [--target <path>] [--force] [--agents] [--opencode]
+          [--no-opencode-plugin]
                                             Upgrade managed files to the latest version.
   doctor  [--target <path>]                 Report drift (read-only, exit 1 on drift).
   notice  [--target <path>] [--hook]        One line if the project version differs
@@ -84,7 +87,7 @@ Commands:
   dashboard [--panels <dir>]... [--port <n>] Local dashboard of plug-in panels
                                             (127.0.0.1 only). Run: moskills dashboard --help
 
-Other agents (Antigravity, Codex):
+Other agents (Antigravity, Codex, OpenCode):
   setup   [--yes]        Guided first run: link agents, replace old copies,
                          evolvebooks home, Claude Code plugin, daily updates.
                          Safe to run again.
@@ -92,8 +95,9 @@ Other agents (Antigravity, Codex):
                                             installation details elsewhere.
   uninstall [--yes]      Remove links, daily update and a standalone install.
   link    [--replace]    Link moskills skills into every detected agent
-                         (~/.gemini/config/skills, ~/.agents/skills) and add
-                         the launcher ~/.local/bin/moskills.
+                         (~/.gemini/config/skills, ~/.agents/skills,
+                         ~/.config/opencode/skills) and add the launcher
+                         ~/.local/bin/moskills.
   unlink                 Remove only the links created by link.
   self-update            git pull this install (clean main only), then link.
   schedule-update        macOS: run self-update daily via a LaunchAgent.
@@ -108,7 +112,12 @@ Options:
                 (installed by default in Git repositories; --with-hooks still accepted).
   --hook        notice only: print Claude Code SessionStart hook JSON instead of text.
   --agents      init/sync: also install skills in .agents/skills and a managed
-                block in AGENTS.md (read by Antigravity, Codex, and others).
+                block in AGENTS.md (read by Antigravity, Codex, OpenCode, and others).
+  --opencode    init/sync: native OpenCode V2 setup; implies --agents and adds
+                .opencode/commands/ plus an auto-discovered moskills plugin.
+  --no-opencode-plugin
+                init/sync with --opencode: install commands but skip the plugin.
+                Only the Git pre-commit hook then guards commits.
   --replace     link only: back up existing real skill folders, then link.
   --yes         setup/uninstall: accept every default without asking.
   --verbose     status: also show installation details.
@@ -141,6 +150,14 @@ managed_pairs() {
       printf '%s|%s\n' "$f" ".agents/skills/${f#"$LEGACY_DIR/skills/"}"
     done
   fi
+  if [ "$OPENCODE_ON" -eq 1 ]; then
+    find "$OPENCODE_DIR/commands" -type f | while IFS= read -r f; do
+      printf '%s|%s\n' "$f" ".opencode/commands/${f#"$OPENCODE_DIR/commands/"}"
+    done
+    if [ "${OPENCODE_PLUGIN_ON:-1}" -eq 1 ]; then
+      printf '%s|%s\n' "$OPENCODE_DIR/plugins/moskills/index.js" ".opencode/plugins/moskills/index.js"
+    fi
+  fi
 }
 
 SUM_FILE='.claude/standard/.manifest.sum'
@@ -162,6 +179,7 @@ write_manifest() { # $1 = target. Keeps the project's profile fields (profile, p
   "version": "$STANDARD_VERSION",
   "layout": "1",
   "agents": $(if [ "$AGENTS_ON" -eq 1 ]; then echo true; else echo false; fi),
+  "opencode": $(if [ "$OPENCODE_ON" -eq 1 ]; then echo true; else echo false; fi),
   "updated": "$(date +%Y-%m-%d)"
 }
 EOF
@@ -193,6 +211,10 @@ manifest_agents() { # $1 = target — prints 1 when the project opted into other
   if grep -q '"agents": *true' "$1/.moskills.json" 2>/dev/null; then echo 1; else echo 0; fi
 }
 
+manifest_opencode() { # $1 = target — prints 1 when the project opted into OpenCode V2
+  if grep -q '"opencode": *true' "$1/.moskills.json" 2>/dev/null; then echo 1; else echo 0; fi
+}
+
 # ---------- CLAUDE.md marker block ----------
 marker_block() { # imports every managed standard file, so new files need no CLI change
   printf '%s\n' "$MARKER_BEGIN"
@@ -211,6 +233,9 @@ agents_block() { # AGENTS.md has no @imports, so name the files to read
     printf -- '- .claude/standard/%s\n' "$(basename "$f")"
   done
   printf 'Project skills live in .agents/skills/.\n'
+  if [ "$OPENCODE_ON" -eq 1 ]; then
+    printf 'OpenCode V2 commands live in .opencode/commands/; soft gates live in .opencode/plugins/moskills/.\n'
+  fi
   printf 'At session start, if the moskills command is available, run `moskills notice` and tell the user any line it prints.\n'
   printf '%s\n' "$MARKER_END"
 }
@@ -465,9 +490,15 @@ cmd_plugin_autoupdate() {
 cmd_init() {
   t=$TARGET
   AGENTS_ON=$AGENTS
+  OPENCODE_ON=$OPENCODE
+  OPENCODE_PLUGIN_ON=$OPENCODE_PLUGIN
+  [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
   [ -d "$t" ] || die "target does not exist: $t"
   validate_markers "$t"
   if [ -f "$t/.moskills.json" ]; then
+    [ "$(manifest_opencode "$t")" -eq 1 ] && OPENCODE_ON=1
+    [ "$(manifest_agents "$t")" -eq 1 ] && AGENTS_ON=1
+    [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
     cmd_sync
     seed_project "$t"
     ensure_marker "$t"
@@ -485,6 +516,9 @@ cmd_init() {
   if [ "$AGENTS_ON" -ne 1 ] && { [ -f "$t/AGENTS.md" ] || [ -n "$(agent_targets)" ]; }; then
     log "Tip: Antigravity, Codex and other agents can use moskills too. Run: moskills sync --agents --target $t"
   fi
+  if [ "$OPENCODE_ON" -ne 1 ] && opencode_detected; then
+    log "Tip: OpenCode V2 found. Run: moskills sync --opencode --target $t"
+  fi
   log "Done. Next: edit CLAUDE.md 'Project constraints' section, then run: moskills doctor --target $t"
   evolvebook_next "$t"
 }
@@ -495,7 +529,11 @@ cmd_sync() {
   validate_markers "$t"
   from=$(manifest_version "$t")
   AGENTS_ON=$AGENTS
+  OPENCODE_ON=$OPENCODE
+  OPENCODE_PLUGIN_ON=$OPENCODE_PLUGIN
   [ "$(manifest_agents "$t")" -eq 1 ] && AGENTS_ON=1
+  [ "$(manifest_opencode "$t")" -eq 1 ] && OPENCODE_ON=1
+  [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
   log "Sync $t: v$from -> v$STANDARD_VERSION"
 
   skipped=0
@@ -550,9 +588,23 @@ cmd_sync() {
 
 # ---------- lock report (doctor) ----------
 # Per gate: hard = holds with no AI host (git hook, CI); soft = only inside a
-# host (Claude Code plugin hook); missing = nothing enforces it.
+# host (Claude Code / OpenCode plugin hook); missing = nothing enforces it.
 host_hooks() { # 0 when this CLI is a plugin install whose hooks steer Claude Code
   [ "${MOSKILLS_DISTRIBUTION:-}" != npm ] && [ -f "$SCRIPT_DIR/hooks/hooks.json" ]
+}
+
+host_names() { # $1 = target — host gates installed in this project
+  names=''
+  if [ -f "$1/.opencode/plugins/moskills/index.js" ]; then
+    names='OpenCode'
+  fi
+  if [ -f "$1/.claude/settings.json" ] && command -v node >/dev/null 2>&1; then
+    claude_hooks=$(node -e 'try { const d=JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const s=JSON.stringify(d.hooks ?? {}); process.stdout.write(s.includes("moskills") ? "1" : "0") } catch { process.stdout.write("0") }' "$1/.claude/settings.json" 2>/dev/null || true)
+    if [ "$claude_hooks" = 1 ]; then
+      [ -z "$names" ] && names='Claude Code' || names="$names + Claude Code"
+    fi
+  fi
+  printf '%s' "$names"
 }
 
 proof_check_found() { # $1 = target: can the pre-commit hook find lib/commit-gate.cjs?
@@ -583,8 +635,12 @@ commit_lock() { # $1 = target; prints "<level> (<how>)"
     fi
   fi
   if [ -z "$why" ]; then printf 'hard (git pre-commit)\n'
-  elif host_hooks; then printf 'soft (Claude Code PreToolUse only; %s)\n' "$why"
-  else printf 'missing (%s)\n' "$why"
+  else
+    found=$(host_names "$t")
+    if [ -n "$found" ]; then printf 'soft (%s permission hook only; %s)\n' "$found" "$why"
+    elif host_hooks; then printf 'soft (Claude Code PreToolUse only; %s)\n' "$why"
+    else printf 'missing (%s)\n' "$why"
+    fi
   fi
 }
 
@@ -599,8 +655,11 @@ ci_lock() { # $1 = target
   printf 'missing (no CI workflow runs run-state done)\n'
 }
 
-visual_lock() {
-  if host_hooks; then printf 'soft (Claude Code PostToolUse; run-state require-visual by hand elsewhere)\n'
+visual_lock() { # $1 = target
+  t=$1
+  found=$(host_names "$t")
+  if [ -n "$found" ]; then printf 'soft (%s edit hook; run-state require-visual by hand elsewhere)\n' "$found"
+  elif host_hooks; then printf 'soft (Claude Code PostToolUse; run-state require-visual by hand elsewhere)\n'
   else printf 'missing (no host hook flags UI edits; run run-state require-visual by hand)\n'
   fi
 }
@@ -615,6 +674,8 @@ cmd_doctor() {
   fi
   v=$(manifest_version "$t")
   AGENTS_ON=$(manifest_agents "$t")
+  OPENCODE_ON=$(manifest_opencode "$t")
+  [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
   if [ "$v" != "$STANDARD_VERSION" ]; then
     printf '%-20s OUTDATED  v%s (latest v%s) -> run moskills sync\n' "$name" "$v" "$STANDARD_VERSION"
     issues=1
@@ -662,7 +723,7 @@ cmd_doctor() {
   done
   printf '%-20s lock commit-proof: %s\n' "$name" "$commit"
   printf '%-20s lock ci-proof: %s\n' "$name" "$(ci_lock "$t")"
-  printf '%-20s lock visual-flag: %s\n' "$name" "$(visual_lock)"
+  printf '%-20s lock visual-flag: %s\n' "$name" "$(visual_lock "$t")"
   # informational only: never changes the drift result
   if command -v node >/dev/null 2>&1; then
     runs=0
@@ -836,6 +897,11 @@ cmd_version_check() { # local, remote and (with --release) published versions of
 agent_targets() { # prints "agent|skills dir" for each detected agent
   if [ -d "$HOME/.gemini" ]; then printf 'antigravity|%s\n' "$HOME/.gemini/config/skills"; fi
   if [ -d "$HOME/.agents" ] || [ -d "$HOME/.codex" ]; then printf 'codex|%s\n' "$HOME/.agents/skills"; fi
+  if opencode_detected; then printf 'opencode|%s\n' "$HOME/.config/opencode/skills"; fi
+}
+
+opencode_detected() { # V2 config dir; avoids guessing from a CLI on PATH
+  [ -d "$HOME/.config/opencode" ]
 }
 
 link_path() { # $1 = source, $2 = link path, $3 = agent (for backups)
@@ -876,7 +942,7 @@ cmd_link() {
       log "Linked moskills skills for $agent: $dir"
     done
   else
-    log 'No other agents found (looked for ~/.gemini, ~/.agents, ~/.codex).'
+    log 'No other agents found (looked for ~/.gemini, ~/.agents, ~/.codex, ~/.config/opencode).'
   fi
   install_launcher
 }
@@ -900,7 +966,7 @@ install_launcher() {
 }
 
 cmd_unlink() {
-  for dir in "$HOME/.gemini/config/skills" "$HOME/.agents/skills"; do
+  for dir in "$HOME/.gemini/config/skills" "$HOME/.agents/skills" "$HOME/.config/opencode/skills"; do
     [ -d "$dir" ] || continue
     for entry in "$dir"/*; do
       [ -L "$entry" ] || continue
@@ -991,7 +1057,7 @@ cmd_setup() {
   log "moskills v$STANDARD_VERSION setup ($SCRIPT_DIR)"
   agents=$(agent_targets)
   if [ -z "$agents" ]; then
-    log 'No other agents found (looked for ~/.gemini, ~/.agents, ~/.codex). Claude Code users: install the plugin, see the README.'
+    log 'No other agents found (looked for ~/.gemini, ~/.agents, ~/.codex, ~/.config/opencode). Claude Code users: install the plugin, see the README.'
   else
     names=$(printf '%s\n' "$agents" | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//; s/ /, /g')
     if ask "Link moskills to: $names?"; then
@@ -1035,6 +1101,7 @@ cmd_setup() {
   fi
   log ''
   log 'Next: in a project, run: moskills init --agents'
+  if opencode_detected; then log 'OpenCode V2 projects: use moskills init --opencode instead (implies --agents).'; fi
   log 'Then ask your agent: /evolvebook new <job> (or: create an evolvebook for <job>)'
   log 'Check anytime: moskills status'
 }
@@ -1213,6 +1280,10 @@ HOOK=0
 EVENT=''
 AGENTS=0
 AGENTS_ON=0
+OPENCODE=0
+OPENCODE_ON=0
+OPENCODE_PLUGIN=1
+OPENCODE_PLUGIN_ON=1
 REPLACE=0
 CHECK=0
 VERBOSE=0
@@ -1232,6 +1303,8 @@ while [ "$#" -gt 0 ]; do
     --release) [ "$#" -ge 2 ] || die '--release requires a version'; RELEASE=$2; shift 2 ;;
     --event)  [ "$#" -ge 2 ] || die '--event requires a hook event name'; EVENT=$2; shift 2 ;;
     --agents) AGENTS=1; shift ;;
+    --opencode) OPENCODE=1; shift ;;
+    --no-opencode-plugin) OPENCODE_PLUGIN=0; shift ;;
     --replace) REPLACE=1; shift ;;
     --yes)    YES=1; shift ;;
     --check)  CHECK=1; shift ;;

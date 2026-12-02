@@ -1,6 +1,6 @@
 # Command Reference
 
-moskills installs slash commands into `.claude/commands/`. Each command points to a matching skill in `.claude/skills/`. Agents without slash commands (Antigravity, Codex) pick the same skills from their descriptions; see [Terminal commands](#terminal-commands-moskills-cli) for the `moskills` command itself.
+moskills installs slash commands into `.claude/commands/`. Each command points to a matching skill in `.claude/skills/`. OpenCode V2 projects can also get native `.opencode/commands/` files with `moskills init --opencode`; see [agent hosts](hosts.md). Agents without slash commands (Antigravity, Codex) pick the same skills from their descriptions; see [Terminal commands](#terminal-commands-moskills-cli) for the `moskills` command itself.
 
 ## /preview
 
@@ -483,9 +483,9 @@ Project (add `--target <path>`, default is the current folder):
 
 | Command | Purpose |
 |---|---|
-| `moskills init [--agents] [--no-hooks]` | Install the standard; `--agents` adds `.agents/skills/` and `AGENTS.md`; `--no-hooks` skips the Git pre-commit guard |
-| `moskills sync [--agents] [--force]` | Upgrade managed files to the installed version. Keeps the profile fields of `.moskills.json` and, when the project has a profile, writes its plugins into `enabledPlugins` in `.claude/settings.json` ([profiles](profiles.md)) |
-| `moskills doctor` | Report drift (version, edited or missing managed files) and, per gate, whether it is a `hard` lock (git pre-commit, CI), `soft` (Claude Code hook only) or `missing`. Fails when runs exist and a plain git commit is not checked for proof. Also checks the installed plugins against the project profile and fails on a missing, extra or out-of-range plugin or an unknown preset; proposes a preset when the project has no profile ([profiles](profiles.md)) |
+| `moskills init [--agents] [--opencode] [--no-opencode-plugin] [--no-hooks]` | Install the standard; `--agents` adds `.agents/skills/` and `AGENTS.md`; `--opencode` adds native OpenCode V2 commands and a soft-gate plugin (implies `--agents`); `--no-opencode-plugin` keeps the commands but skips that plugin; `--no-hooks` skips the Git pre-commit guard |
+| `moskills sync [--agents] [--opencode] [--no-opencode-plugin] [--force]` | Upgrade managed files to the installed version. Keeps the profile fields of `.moskills.json` and, when the project has a profile, writes its plugins into `enabledPlugins` in `.claude/settings.json` ([profiles](profiles.md)) |
+| `moskills doctor` | Report drift (version, edited or missing managed files) and, per gate, whether it is a `hard` lock (git pre-commit, CI), `soft` (a host plugin hook, named Claude Code or OpenCode) or `missing`. Fails when runs exist and a plain git commit is not checked for proof. Also checks the installed plugins against the project profile and fails on a missing, extra or out-of-range plugin or an unknown preset; proposes a preset when the project has no profile ([profiles](profiles.md)) |
 | `moskills status [--verbose]` | Five advisory saved-note lines, plus the active run's progress when a run exists; `--verbose` also shows installation details |
 | `moskills context [--event <name>]` | The same five lines for the agent's context; with `--event UserPromptSubmit` or `SessionStart`, Claude Code hook JSON. Silent when nothing is recorded or `MOSKILLS_NO_CONTEXT=1` |
 | `moskills notice [--hook]` | One line when the project version differs from the installed one, or a newer moskills is on GitHub (checked daily) |

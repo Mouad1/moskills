@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- **Native OpenCode V2 adapter:** `moskills init --opencode` (or `sync --opencode`) creates OpenCode command files in `.opencode/commands/`. It also writes an auto-discovered plugin in `.opencode/plugins/moskills/`, project skills in `.agents/skills/`, and the managed `AGENTS.md` block. It implies `--agents` and records a flat `"opencode": true` opt-in in `.moskills.json`, so later plain sync runs keep the assets. It does not edit `opencode.json(c)` or copy skills into `.opencode/skills/`. The plugin reuses the CLI: `context` and `notice` become session system text, `commit-gate` can deny a shell `git commit`, and `visual-flag` marks successful UI edits. The plugin fails open when the CLI is unavailable; the Git pre-commit hook remains the hard gate. `--no-opencode-plugin` keeps commands and skills without the plugin, and `--no-hooks` still skips only the Git hook. `moskills link` now detects `~/.config/opencode` and links skills there. `moskills doctor` names OpenCode in its soft-lock report. The `web-app`, `cli` and `content` profile presets now accept `^0.11`. Details: `docs/hosts.md`.
+
 ## 0.10.1
 
 - **README: clear output section:** a new section shows STE80 (three rules and a before/after example) and the output ladder (rungs, triggers and one example request each). It ends with the `ste-lint` command and the skills that run it.
