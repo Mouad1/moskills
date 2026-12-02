@@ -177,6 +177,65 @@ A superpowers skill ran in 17 of 42 runs without the `CLAUDE.md` section and in
 - Three requests often get no skill at all: add a feature, build task by task,
   a correction. moskills has no description that matches them well.
 
+### After the routing changes
+
+Measured on 2026-12-02 on the same instabox VM with the same 14 cases, 3 runs
+per case, after these changes: the standard keeps its stages, the driver
+setting, the routing line at session start and in `CLAUDE.md`, and seven
+skill descriptions that name the request. The table has four setups:
+
+- **Empty folder:** each run starts in an empty folder, as in the measurement
+  before. Only the skill descriptions can change the result there.
+- **Project with the standard:** each run starts in a folder where
+  `moskills init` ran (`--standard`). No driver is saved, so the driver is
+  `moskills`. The session start gives the routing line.
+- Each one **with and without** the global `CLAUDE.md` section that names
+  superpowers.
+
+| Stage | Request | Before, empty folder | Before, + CLAUDE.md | After, empty folder | After, + CLAUDE.md | After, project with the standard | After, standard + CLAUDE.md |
+|---|---|---|---|---|---|---|---|
+| Idea | `preview-direct`, `preview-indirect`, `routing-build-clear` | 0 / 9 | 0 / 9 | 6 / 9 | 0 / 9 | **9 / 9** | 8 / 9 |
+| Idea | `routing-add-feature` | 0 / 3 | 0 / 3 | 0 / 3 | 0 / 3 | 2 / 3 | 3 / 3 |
+| Plan | `routing-plan` | 0 / 3 | 0 / 3 | 3 / 3 | 2 / 3 | 3 / 3 | 3 / 3 |
+| Build | `tdd-build-it` | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 |
+| Build | `routing-execute` | 1 / 3 | 0 / 3 | 2 / 3 | 2 / 3 | 1 / 3 | 2 / 3 |
+| Bug | `diagnose-stack-trace`, `routing-bug` | 4 / 6 | 0 / 6 | 4 / 6 | 1 / 6 | 5 / 6 | 5 / 6 |
+| Finish | `gatekeeper-verify` | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 |
+| Finish | `routing-finish` | 0 / 3 | 0 / 3 | 2 / 3 | 1 / 3 | 3 / 3 | 3 / 3 |
+| Pause | `handoff-pause` | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 |
+| Correction | `routing-correction` | 1 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 |
+| Plain question | `routing-quiet` | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 | 3 / 3 |
+| **All** | 14 cases | **18 / 42** ($3.98) | **15 / 42** ($4.25) | **32 / 42** ($3.93) | **21 / 42** ($4.23) | **38 / 42** ($7.84) | **39 / 42** ($7.94) |
+| **A superpowers skill ran** | | 17 runs | 24 runs | 5 runs | 19 runs | **0 runs** | **0 runs** |
+
+The two setups with the standard stopped at their cost limit of $7, 9 runs
+short. A second pass ran those 9 runs (`tdd-build-it` and `routing-quiet`), and
+the table has them. A run in a project with the standard costs about $0.19,
+against $0.10 in an empty folder, because the standard adds text to each
+session. The whole measurement cost $24.10.
+
+What the numbers say:
+
+- In a project with the standard, no superpowers skill ran in 84 runs, with or
+  without the `CLAUDE.md` section that names superpowers. The 7 runs that
+  failed there called no skill at all.
+- In an empty folder, the new descriptions take moskills from 18 to 32 of 42.
+  Idea, plan, finish and correction are the stages that moved.
+- In an empty folder with the `CLAUDE.md` section, superpowers still runs 19
+  of 42 runs (before: 24). Descriptions do not win against a global
+  `CLAUDE.md` that names another pack. The routing line of the standard does.
+- `routing-execute` ("The plan is approved. Build it task by task.") is the
+  weak case in every setup: 1 or 2 of 3. The failed runs call no skill.
+- `diagnose-stack-trace` in an empty folder went from 3 of 3 to 1 of 3; the
+  two failed runs called no skill. With 3 runs per case this can be noise. It
+  can also be the phrase added to the `diagnose` description. A rerun of the
+  four `diagnose` cases would tell.
+- There is no "before" number for a project with the standard. The four last
+  columns compare with each other, not with the two first ones.
+
+The harness writes one result file per setup with `--out`. `evals/results/` is
+not in git, so those files stay on the machine that ran the measurement.
+
 Run it, after `evals/env-setup.sh` as above. `--list` prints the cases, the run
 count and a cost estimate, and runs nothing:
 
@@ -185,6 +244,9 @@ node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --list
 node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --fail-on-pack superpowers --max-cost-usd 6
 node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --fail-on-pack superpowers --max-cost-usd 6 --claude-md evals/fixtures/claude-md-names-superpowers.md
 ```
+
+Add `--standard` to run each case in a project with the moskills standard
+(`moskills init` runs in each run folder). Use `--max-cost-usd 9` with it.
 
 `--project-settings FILE` copies a settings file into each run folder, for
 example `evals/fixtures/superpowers-off.json` to measure superpowers switched
@@ -196,5 +258,6 @@ off for one project.
   `council-loop`, `writing-skills`) have trigger cases.
 - They check that a skill fires, not how well it does the job once it runs.
 - With a project `CLAUDE.md` and the moskills standard loaded, as in a real
-  install, routing gets extra hints these evals leave out (#93).
+  install, routing gets extra hints. Only the `routing` cases were measured
+  with `--standard`; the other cases run in an empty folder (#93).
 - Plugins other than superpowers are not measured.
