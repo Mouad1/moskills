@@ -120,6 +120,20 @@ Apply STE80 to skill steps, this standard, and documents for a reader: reports, 
 - Add text with the conclusion to each diagram or page. Do not go up for a short answer or a plain question.
 - The diagram rule in Rules still applies to every documentation artifact.
 
+## Security
+
+These rules apply to all code that you write or change, in every language and framework.
+
+- Never put a secret in source code, a client bundle, a URL, a command argument, a log or a chat. Read it from an environment variable.
+- Keep production, test and sandbox secrets apart. Give each key the smallest permissions that it needs.
+- Check identity and ownership on the server at every entry point. Deny access by default.
+- Take the user ID from the session. Never take it from the request body or the URL.
+- Validate untrusted input on the server, where it enters the system. A check in the client does not count.
+- Never build SQL, shell commands or HTML from joined strings. Use parameters and escaping. Never `eval` untrusted data.
+- Show a generic error to the user. Write the details to the server log, without secrets or personal data.
+- When code adds an entry point or data that a user owns, write the abuse-case tests of `/tdd`.
+- The Git pre-commit hook refuses a commit that adds a secret. When you find a secret that you already pushed, rotate the key first.
+
 ## Rules
 
 - Keep changes small, modular, and within the authorized scope.
@@ -130,7 +144,7 @@ Apply STE80 to skill steps, this standard, and documents for a reader: reports, 
 - Add each change that matters to users under `## Unreleased` in `CHANGELOG.md`: Added, Changed or Fixed. Give an important change a Highlights entry (what it does, why it lasts, cost). The release page is built from it.
 - Before you write a release version in a plan, read the published version and the remote tags. Write them in the plan. In a repository with a `VERSION` file, `moskills version-check` shows them.
 - Never claim a check passed without observed evidence. When a run exists, its recorded proof decides task and gate status; these files guide everything else.
-- Use shared project terms when available. Secrets come from environment variables; follow project environment-file rules and never put tokens in URLs. Pass large payloads via stdin rather than argv.
+- Use shared project terms when available. Pass large payloads via stdin rather than argv.
 - Diagrams are required in every documentation artifact you create or update. Include at least one meaningful diagram, and prefer Mermaid for Markdown and Obsidian. Explain its labels in text. Keep it aligned with the documented workflow, structure, dependencies, or decisions.
 
 - Evolvebooks: read and write only inside the evolvebooks home and project `.evolvebooks/`. When the home is inside a vault, the rest of the vault is off-limits.
