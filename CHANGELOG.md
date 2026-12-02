@@ -12,7 +12,7 @@
 
 ### Added
 
-- **`moskills release-notes`:** prints the release text for a version from its `CHANGELOG.md` section. Headings move up one level, then an install line (npm packages only) and a compare link to the previous tag follow. `--check` exits 1 when the section is missing or empty. `--cut <version>` renames `## Unreleased` to the version and starts a new empty one.
+- **`moskills release-notes`:** prints the release text for a version from its `CHANGELOG.md` section. Headings move up one level, then an install line (only when npm has that version) and a compare link to the previous tag follow. `--check` exits 1 when the section is missing or empty. `--cut <version>` renames `## Unreleased` to the version and starts a new empty one.
 - **`release notes` workflow:** on each `v*` tag, creates the GitHub release with that text, or updates the text when the release exists. Run it by hand to write the page of an older tag. The tag is read from an environment variable, never pasted into the script.
 - **Changelog format:** `docs/release-notes.md` gives the groups (Highlights, Added, Changed, Fixed), the three Highlights lines (what it does, why it lasts, cost), the release steps and how to reuse the workflow in another repository.
 

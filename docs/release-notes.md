@@ -53,7 +53,7 @@ Add each change that matters to users under `## Unreleased`, in the group that f
 3. Push the tag `v<x.y.z>`. The `release notes` workflow creates the GitHub release, or updates its text when the release exists.
 4. For an older tag without a page, run the workflow by hand with that tag.
 
-The page text is the section with each heading one level higher. Below it come an install line (npm packages only) and a link that compares the tag with the previous tag. Preview it with `moskills release-notes <x.y.z>`.
+The page text is the section with each heading one level higher. Below it come an install line, only when npm has that version, and a link that compares the tag with the previous tag. Preview it with `moskills release-notes <x.y.z>`.
 
 ## Use it in another repository
 

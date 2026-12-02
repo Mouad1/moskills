@@ -42,7 +42,7 @@ function repo(name, { pkg, tags = [] } = {}) {
   return dir;
 }
 
-const env = { ...process.env, GITHUB_REPOSITORY: '' };
+const env = { ...process.env, GITHUB_REPOSITORY: '', MOSKILLS_NPM_PUBLISHED: 'yes' };
 
 test('a section runs from its heading to the next version heading, past code fences', () => {
   assert.equal(rn.sectionBody(CHANGELOG, '1.2.0'), '### Fixed\n\n- **doctor:** no crash.\n\n```markdown\n## not a heading\n```');
@@ -62,10 +62,17 @@ test('the release body adds the install line and the compare link', () => {
   assert.match(body, /compare\/v1\.1\.0\.\.\.v1\.2\.0/);
 });
 
+test('a version that npm does not have says so instead of an install line', () => {
+  const dir = repo('unpublished', { pkg: { name: 'widget', version: '1.2.0', bin: { widget: 'x' } }, tags: ['v1.1.0', 'v1.2.0'] });
+  const body = rn.releaseBody(CHANGELOG, '1.2.0', { cwd: dir, env: { ...env, MOSKILLS_NPM_PUBLISHED: 'no' } });
+  assert.equal(body.includes('npm install'), false);
+  assert.match(body, /\*\*Not on npm:\*\* widget 1\.2\.0 was not published/);
+});
+
 test('a private package gets no install line, and a first tag gets no compare link', () => {
   const dir = repo('private', { pkg: { name: 'app', version: '1.1.0', private: true }, tags: ['v1.1.0'] });
   const body = rn.releaseBody(CHANGELOG, '1.1.0', { cwd: dir, env });
-  assert.equal(body.includes('npm install'), false);
+  assert.equal(body.includes('npm'), false);
   assert.equal(body.includes('compare/'), false);
 });
 
