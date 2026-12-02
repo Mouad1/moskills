@@ -40,6 +40,7 @@ The driver is the skill pack that does the work of the stages. The project sets 
 - When the driver is `moskills`, use the moskills skill for each stage. Do not invoke a skill of another pack for a stage, unless the user names that skill in the request.
 - When the driver is `superpowers`, the helper does the work of its stage and no other stage. When a helper skill finishes or hands off to another skill, return to this table before invoking anything else. Run the gate, then pick the next stage's skill.
 - A helper can keep its progress ledger, for example `.superpowers/sdd/`. The ledger never replaces `.claude/STATE.md` and `tasks/todo.md`. Mirror each milestone there: spec approved, plan approved, task proven, before a long wait, and at session end.
+- With each driver, two more moments belong to moskills. For a bug or a failed check, use `/diagnose`, not `superpowers:systematic-debugging`. Before you call work done, use `/gatekeeper`, not `superpowers:verification-before-completion` or `superpowers:finishing-a-development-branch`.
 - The gates are the same with each driver.
 
 ### Product reference and rules

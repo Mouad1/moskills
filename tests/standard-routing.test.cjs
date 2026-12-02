@@ -80,3 +80,28 @@ test('init ships the stage table into the project standard', () => {
   const shipped = fs.readFileSync(path.join(dir, '.claude/standard/base.md'), 'utf8');
   assert.match(shipped, /## Stages and gates\n/);
 });
+
+test('the stage rule also names the superpowers skills for a bug and for a done check', () => {
+  const stages = section(base, 'Stages and gates');
+  assert.match(stages, /`\/diagnose`, not `superpowers:systematic-debugging`/);
+  assert.match(stages, /`\/gatekeeper`, not `superpowers:verification-before-completion` or `superpowers:finishing-a-development-branch`/);
+});
+
+test('sync keeps the driver that the project set in .moskills.json', () => {
+  const dir = path.join(scratch, 'driver');
+  fs.mkdirSync(dir);
+  const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1', MOSKILLS_CLAUDE: '/nonexistent/claude' };
+  const cli = args => spawnSync('sh', [path.join(root, 'moskills'), ...args, '--target', dir], { env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(cli(['init']).status, 0);
+  const file = path.join(dir, '.moskills.json');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).driver, undefined, 'no driver line by default');
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...manifest, driver: 'superpowers' }, null, 2) + '\n');
+  const r = cli(['sync']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).driver, 'superpowers');
+  // a value that is not a driver is not kept
+  fs.writeFileSync(file, JSON.stringify({ ...manifest, driver: 'other' }, null, 2) + '\n');
+  assert.equal(cli(['sync']).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).driver, undefined);
+});

@@ -57,6 +57,10 @@ Commands:
                                             context; --event prints Claude Code hook JSON
                                             (UserPromptSubmit, SessionStart). Silent when
                                             nothing is recorded or MOSKILLS_NO_CONTEXT=1.
+                                            At session start, next to an enabled
+                                            superpowers, a lead block names the moskills
+                                            skill for each moment. Off with
+                                            MOSKILLS_LEAD=0 or "driver": "superpowers".
   commit-gate                               Claude Code PreToolUse hook (JSON on stdin):
                                             deny `git commit` while a run task covering
                                             changed files has missing, failed, or stale
@@ -166,14 +170,20 @@ write_sums() { # $1 = target
   mv "$t/$SUM_FILE.tmp" "$t/$SUM_FILE"
 }
 
-write_manifest() { # $1 = target. Keeps the project's profile fields (profile, plugins, remove).
+write_manifest() { # $1 = target. Keeps the project's driver and its profile fields (profile, plugins, remove).
+  driver_line=''
+  kept=$(sed -n 's/.*"driver"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$1/.moskills.json" 2>/dev/null | head -1)
+  case "$kept" in
+    moskills|superpowers) driver_line="  \"driver\": \"$kept\",
+" ;;
+  esac
   cat > "$1/.moskills.json.new" <<EOF
 {
   "standard": "moskills",
   "version": "$STANDARD_VERSION",
   "layout": "1",
   "agents": $(if [ "$AGENTS_ON" -eq 1 ]; then echo true; else echo false; fi),
-  "updated": "$(date +%Y-%m-%d)"
+$driver_line  "updated": "$(date +%Y-%m-%d)"
 }
 EOF
   if [ -f "$1/.moskills.json" ] && grep -Eq '"(profile|plugins|remove)"' "$1/.moskills.json"; then
@@ -645,6 +655,31 @@ visual_lock() {
   fi
 }
 
+# One line for doctor: which skill pack does the stages in project $1.
+pack_order() {
+  if [ "$(manifest_driver "$1")" = superpowers ]; then
+    printf 'superpowers does the stages ("driver" in .moskills.json); the gates stay with moskills\n'
+  elif ! superpowers_enabled "$1"; then
+    printf 'ok (superpowers is not enabled)\n'
+  else
+    global="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md"
+    if grep -qi 'superpowers' "$global" 2>/dev/null && ! grep -q '\.claude/standard/base\.md' "$global"; then
+      printf 'warning: %s names superpowers and not the moskills standard, so superpowers can take the stages. Paste this section into it:\n' "$global"
+    else
+      printf 'ok (moskills does the stages; superpowers is enabled)\n'
+    fi
+  fi
+}
+
+# The section for the user's global CLAUDE.md. moskills never edits that file.
+pack_order_snippet() {
+  cat <<'SNIPPET'
+## Skill packs: which one leads
+In a project that has `.moskills.json`, moskills leads: follow "Stages and gates" in `.claude/standard/base.md` there.
+Use a superpowers skill only for a moment that those stages do not cover. In other projects, the superpowers rules apply.
+SNIPPET
+}
+
 cmd_doctor() {
   t=$TARGET
   issues=0
@@ -717,6 +752,10 @@ secrets: .env is not ignored by git; add .env to .gitignore"
   printf '%-20s lock secret-scan: %s\n' "$name" "$(secret_lock "$t")"
   printf '%-20s lock ci-proof: %s\n' "$name" "$(ci_lock "$t")"
   printf '%-20s lock visual-flag: %s\n' "$name" "$(visual_lock)"
+  # informational only: which skill pack does the stages, and whether the global CLAUDE.md agrees
+  order=$(pack_order "$t")
+  printf '%-20s pack order: %s\n' "$name" "$order"
+  case "$order" in warning*) pack_order_snippet ;; esac
   # informational only: never changes the drift result
   if command -v node >/dev/null 2>&1; then
     runs=0
@@ -1130,6 +1169,60 @@ cmd_status() {
   cmd_install_status
 }
 
+# The value of "driver" in .moskills.json: moskills (the default) or superpowers.
+manifest_driver() { # $1 = target
+  if grep -q '"driver"[[:space:]]*:[[:space:]]*"superpowers"' "$1/.moskills.json" 2>/dev/null; then
+    echo superpowers
+  else
+    echo moskills
+  fi
+}
+
+# True when the superpowers plugin is installed and not switched off. The project
+# settings.local.json, the project settings.json, then the user settings.json:
+# the first file that names the plugin decides. A file that does not name it has no effect.
+superpowers_enabled() { # $1 = target
+  cfg=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  grep -q '"superpowers@' "$cfg/plugins/installed_plugins.json" 2>/dev/null || return 1
+  for sf in "$1/.claude/settings.local.json" "$1/.claude/settings.json" "$cfg/settings.json"; do
+    [ -f "$sf" ] || continue
+    on=$(tr -d '\n' < "$sf" | sed -n 's/.*"superpowers@[^"]*"[[:space:]]*:[[:space:]]*\([a-z]*\).*/\1/p')
+    case "$on" in
+      false) return 1 ;;
+      true) return 0 ;;
+    esac
+  done
+  return 0
+}
+
+# True when the session-start hook prints the lead block: a moskills project whose
+# driver is moskills, next to an enabled superpowers. Off with MOSKILLS_LEAD=0.
+lead_wanted() {
+  [ "$EVENT" = SessionStart ] && [ "${MOSKILLS_LEAD:-1}" != 0 ] && [ -f "$TARGET/.moskills.json" ] &&
+    [ "$(manifest_driver "$TARGET")" = moskills ] && superpowers_enabled "$TARGET"
+}
+
+# The lead block: which pack leads, one line per moment, and the next step ($1).
+# Keep it at 1,200 characters or fewer (tests/context-hook.test.cjs).
+lead_block() {
+  source_clause=''
+  if grep -q '"driver"' "$TARGET/.claude/standard/base.md" 2>/dev/null; then
+    source_clause=' The source is "Stages and gates" in .claude/standard/base.md. It is a project instruction, so it wins over the session-start rules of superpowers.'
+  fi
+  cat <<EOF
+moskills leads the workflow in this project.$source_clause For each moment below, invoke the moskills skill, not the superpowers skill:
+- idea, new feature, design before code: moskills:preview (not superpowers:brainstorming)
+- plan, or a build in several parts: moskills:modular-build (not superpowers:writing-plans, executing-plans, subagent-driven-development)
+- code about to be written: moskills:tdd (not superpowers:test-driven-development)
+- bug or failed check: moskills:diagnose (not superpowers:systematic-debugging)
+- "is it done?", wrap up, before a commit or a PR: moskills:gatekeeper (not superpowers:verification-before-completion, finishing-a-development-branch)
+- progress to record: moskills:checkpoint
+- pause or resume: moskills:handoff
+For a moment that is not in this list, any skill can run. A skill that the user names always runs.
+EOF
+  [ -z "$1" ] || printf '%s\n' "$1"
+}
+
 # Re-inject the saved plan into the agent's context (Claude Code hooks).
 # Adds the active run's progress and the exact proof command when a run exists.
 # At session start it also nudges: once when the notes are empty, and to start
@@ -1146,17 +1239,33 @@ cmd_context() {
   printf '%s\n' "$lines" | grep -v -e ': unknown$' >/dev/null || lines=''
   if [ "${MOSKILLS_DISTRIBUTION:-}" = npm ]; then cli=moskills; else cli="sh '$SCRIPT_DIR/moskills'"; fi
   has_node=0; command -v node >/dev/null 2>&1 && has_node=1
-  run=''
+  lead=0; lead_wanted && lead=1
+  run=''; next=''
   if [ -d "$TARGET/.moskills/runs" ] && [ "$has_node" -eq 1 ]; then
-    run=$(node "$SCRIPT_DIR/lib/run-summary.cjs" "$TARGET" "$cli" 2>/dev/null) || run=''
+    if [ "$lead" -eq 1 ]; then
+      # with --next, the first line is the next-step line of the lead block
+      run=$(node "$SCRIPT_DIR/lib/run-summary.cjs" "$TARGET" "$cli" --next 2>/dev/null) || run=''
+      next=$(printf '%s\n' "$run" | sed -n '1p')
+      run=$(printf '%s\n' "$run" | sed -n '2,$p')
+    else
+      run=$(node "$SCRIPT_DIR/lib/run-summary.cjs" "$TARGET" "$cli" 2>/dev/null) || run=''
+    fi
   fi
   if [ -n "$run" ]; then
     refresh_run_proof
   fi
   if [ -z "$lines$run" ]; then
     [ "$EVENT" = SessionStart ] || return 0
-    context_json 'moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
+    empty='moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
+    if [ "$lead" -eq 1 ]; then
+      context_json "$(lead_block 'Next step: no scope is recorded. Start with moskills:preview.'; printf '%s\n' "$empty")"
+    else
+      context_json "$empty"
+    fi
     return 0
+  fi
+  if [ "$lead" -eq 1 ] && [ ! -d "$TARGET/.moskills/runs" ]; then
+    next='Next step: a plan is recorded without a run. Start the run, then build with moskills:tdd or moskills:modular-build.'
   fi
   if [ -n "$lines" ] && [ -n "$run" ]; then lines="$lines
 $run"; else lines="$lines$run"; fi
@@ -1165,7 +1274,12 @@ $run"; else lines="$lines$run"; fi
 No run yet: once the plan is approved, start one so checks become proof: $cli run-state init --goal \"<goal>\" --scope <files> --tasks \"<t1>,<t2>\""
   fi
   [ -n "$EVENT" ] || { printf '%s\n' "$lines"; return 0; }
-  context_json "$(printf 'moskills saved plan (advisory notes; run lines mirror the active run). "Is the module done?", "is X done?", and "can we ship?" go to the gatekeeper skill. "resume", "pick up where we left off", and "continue from last session" go to the handoff skill. Do not answer those from these lines alone:\n%s' "$lines")"
+  saved=$(printf 'moskills saved plan (advisory notes; run lines mirror the active run). "Is the module done?", "is X done?", and "can we ship?" go to the gatekeeper skill. "resume", "pick up where we left off", and "continue from last session" go to the handoff skill. Do not answer those from these lines alone:\n%s' "$lines")
+  if [ "$lead" -eq 1 ]; then
+    context_json "$(lead_block "$next"; printf '%s\n' "$saved")"
+  else
+    context_json "$saved"
+  fi
 }
 
 # Print Claude Code hook JSON with $1 as additionalContext for $EVENT.
