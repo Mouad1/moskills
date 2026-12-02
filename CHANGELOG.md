@@ -49,6 +49,7 @@
 - The secret rule moved from `## Rules` to `## Security` in `base.md`, so the standard states it once.
 - **Release check:** a PR that changes `VERSION` now also fails when `CHANGELOG.md` has no section for that version.
 - **Standard rule:** `base.md` asks for an entry under `## Unreleased` for each change that matters to users, and a Highlights entry for an important one.
+- **The standard keeps its stages:** the moskills skill of each stage now does the work, also when superpowers is installed. A superpowers skill is the helper of a stage only when `.moskills.json` has `"driver": "superpowers"`. Before, the stage table named the superpowers skill first for three stages. The `/preview` description and the session-start reminder no longer tell the agent to let another skill pack run a stage. Measured before this change, with both plugins installed: moskills ran 18 of 42 routing runs (`docs/evals.md`).
 
 ## 0.10.1
 

@@ -53,7 +53,7 @@ test('session start nudges once when the seeded notes record nothing', () => {
   assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
   const text = out.hookSpecificOutput.additionalContext;
   assert.match(text, /\.claude\/STATE\.md and tasks\/todo\.md are empty/);
-  assert.match(text, /another skill pack/);
+  assert.doesNotMatch(text, /another skill pack/);
   assert.equal(text.split('\n').length, 1);
 });
 

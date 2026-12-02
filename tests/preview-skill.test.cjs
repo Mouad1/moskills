@@ -22,11 +22,11 @@ function section(heading) {
   return skill.slice(start, next === -1 ? undefined : next);
 }
 
-test('description triggers confidently and yields to a running brainstorming skill', () => {
+test('description triggers confidently and does not hand the stage to another skill pack', () => {
   assert.match(description, /^Use when:/);
   assert.doesNotMatch(description, /Do not trigger/);
   assert.match(description, /new feature, app or project/);
-  assert.match(description, /another brainstorming skill is already running/);
+  assert.doesNotMatch(description, /another brainstorming skill/);
 });
 
 test('work is sized before any spec is written', () => {
