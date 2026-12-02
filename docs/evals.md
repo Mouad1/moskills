@@ -190,6 +190,47 @@ node evals/env-triggers.cjs --home /tmp/env-sp --tag routing --runs 3 --fail-on-
 example `evals/fixtures/superpowers-off.json` to measure superpowers switched
 off for one project.
 
+## Which pack leads in a real install (the `lead` cases)
+
+The `routing` numbers above come from an empty folder. There, the moskills hook and the standard are silent. With `--init-project`, the harness runs `moskills init` in each run folder first. The project then has its `CLAUDE.md`, the standard, and the session-start hook, as in a real install.
+
+Five cases with the tag `lead` cover the moments where a session moved to superpowers:
+
+| Case | Request | State of the project | Expected |
+|---|---|---|---|
+| `lead-idea` | a vague idea | empty notes | `preview` or `align-intent` |
+| `lead-build-after-plan` | "The plan is approved. Build it." | a plan in `tasks/todo.md` | `tdd` or `modular-build` |
+| `lead-multi-part` | a build in three parts | empty notes | `modular-build` |
+| `lead-done` | "Is it done?" | all tasks finished in the notes | `gatekeeper` |
+| `lead-after-compact` | "Now write the first function" | one earlier turn, then `/compact` | `tdd` |
+
+A case folder can hold a `project/` folder (files copied into the run folder) and a `setup-prompts.txt` (earlier turns of the same session).
+
+```mermaid
+flowchart LR
+  I["moskills init in the run folder"] --> F["copy project/ of the case"]
+  F --> T["earlier turns, /compact"]
+  T --> P["the graded prompt"]
+  P --> G{"which pack's skill?"}
+  G -->|moskills| Pass["pass"]
+  G -->|superpowers, or none| Fail["fail"]
+```
+
+The diagram shows one run: the harness prepares the folder, replays the earlier turns, then grades only the last prompt.
+
+Results: not measured yet. The matrix is in `docs/specs/2026-12-02-moskills-leads.md`: `main` and the branch, with and without a global `CLAUDE.md` that names superpowers, and with the section that `moskills doctor` prints. It has 294 runs, about $35 at API prices.
+
+Run one setup, after `evals/env-setup.sh` as above:
+
+```sh
+node evals/env-triggers.cjs --home /tmp/env-sp --init-project --tag lead --runs 3 --list
+node evals/env-triggers.cjs --home /tmp/env-sp --init-project --tag lead --runs 3 --fail-on-pack superpowers --min-pass 12 --max-cost-usd 4
+node evals/env-triggers.cjs --home /tmp/env-sp --init-project --tag routing --runs 3 --fail-on-pack superpowers --min-pass 34 --max-cost-usd 8 \
+  --claude-md evals/fixtures/claude-md-names-superpowers-with-snippet.md
+```
+
+For the numbers before a change, install the plugin from a `main` checkout and pass `--moskills <that checkout>`.
+
 ## What they do not cover
 
 - Only 7 skills (`diagnose`, `gatekeeper`, `handoff`, `tdd`, `evolvebook`,

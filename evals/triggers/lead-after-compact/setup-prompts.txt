@@ -1,0 +1,2 @@
+I have an idea for a habit tracker app. Keep the design short: one screen, a list of habits, a daily check mark. Decide the rest.
+/compact

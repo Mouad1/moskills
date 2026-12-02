@@ -11,6 +11,12 @@
 //                                    [--project-settings FILE] copied to .claude/settings.local.json of each run folder
 //                                    [--claude-md FILE]        written as the global CLAUDE.md of the test home
 //                                    [--list]                  print the cases, the run count and a cost estimate; run nothing
+//                                    [--init-project]          run `moskills init` in each run folder (a real install: CLAUDE.md, standard, hook)
+//                                    [--moskills DIR]          the moskills checkout whose CLI does that init (default: this one)
+//                                    [--min-pass N]            exit 0 when at least N runs pass (default: every run)
+// A case folder can hold two more files next to case.yaml:
+//   project/            copied into the run folder after the init (saved notes, a plan)
+//   setup-prompts.txt   earlier turns of the same session, one per line (`/compact` compacts); only the last prompt is graded
 // No dependencies. Needs `claude` on PATH and a credential in the environment.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,7 +24,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 function args(argv) {
-  const o = { runs: 3, tags: [], forbid: [], maxCost: Infinity, cases: path.join(__dirname, 'triggers') };
+  const o = { runs: 3, tags: [], forbid: [], maxCost: Infinity, cases: path.join(__dirname, 'triggers'), moskills: path.join(__dirname, '..') };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = argv[i + 1];
     if (a === '--home') { o.home = v; i++; }
@@ -32,6 +38,9 @@ function args(argv) {
     else if (a === '--project-settings') { o.projectSettings = v; i++; }
     else if (a === '--claude-md') { o.claudeMd = v; i++; }
     else if (a === '--list') { o.list = true; }
+    else if (a === '--init-project') { o.init = true; }
+    else if (a === '--moskills') { o.moskills = v; i++; }
+    else if (a === '--min-pass') { o.minPass = Number(v); i++; }
     else throw new Error(`unknown argument: ${a}`);
   }
   if (!o.home) throw new Error('--home DIR is required');
@@ -52,8 +61,11 @@ function readCase(file) {
   const tags = (text.match(/^tags:\s*\[(.*)\]$/m) || [, ''])[1].split(',').map((t) => t.trim()).filter(Boolean);
   const graderText = text.split(/^graders:\s*$/m)[1] || '';
   const min = scalar('min', graderText), max = scalar('max', graderText);
+  const dir = path.dirname(file), setupFile = path.join(dir, 'setup-prompts.txt');
   return {
     name: scalar('name'),
+    dir,
+    setup: fs.existsSync(setupFile) ? fs.readFileSync(setupFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [],
     tags,
     prompt: scalar('prompt'),
     maxTurns: Number(scalar('max_turns') || 6),
@@ -69,8 +81,18 @@ const CLAUDE_MD_MARKER = '<!-- written by evals/env-triggers.cjs -->';
 // Measured on 2026-11-24 next to superpowers: 87 runs cost $9.07 (docs/evals.md).
 const COST_PER_RUN_USD = 0.1;
 
-// Gives the run folder the project settings under test (for example a plugin switched off for this project).
-function prepareCwd(cwd, projectSettings) {
+// Prepares the run folder: `moskills init` when asked (a real install), then the files of the case,
+// then the project settings under test (for example a plugin switched off for this project).
+function prepareCwd(cwd, projectSettings, { init, moskills, home, caseDir } = {}) {
+  if (init) {
+    const res = spawnSync('sh', [path.join(moskills, 'moskills'), 'init', '--target', cwd], {
+      encoding: 'utf8', timeout: 120000,
+      env: { ...process.env, HOME: home, MOSKILLS_NO_UPDATE_CHECK: '1', MOSKILLS_CLAUDE: '/nonexistent/claude' }
+    });
+    if (res.status !== 0) throw new Error(`moskills init failed in ${cwd}: ${res.stderr || res.stdout}`);
+  }
+  const files = caseDir && path.join(caseDir, 'project');
+  if (files && fs.existsSync(files)) fs.cpSync(files, cwd, { recursive: true });
   if (!projectSettings) return;
   fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
   fs.copyFileSync(projectSettings, path.join(cwd, '.claude', 'settings.local.json'));
@@ -87,33 +109,61 @@ function prepareHome(home, claudeMd) {
   }
 }
 
-function runOnce(c, home, projectSettings) {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'env-trigger-'));
-  prepareCwd(cwd, projectSettings);
-  const res = spawnSync('claude', [
-    '-p', '--output-format', 'stream-json', '--verbose',
-    '--max-turns', String(c.maxTurns), '--allowed-tools', c.tools.join(',')
-  ], { cwd, input: c.prompt, encoding: 'utf8', timeout: 300000, env: { ...process.env, HOME: home } });
-  fs.rmSync(cwd, { recursive: true, force: true });
-  const out = { skills: [], cost: 0, plugins: null, error: null };
-  for (const line of (res.stdout || '').split('\n')) {
+// Reads the stream-json output of one session with `turns` prompts. `skills` holds the Skill calls
+// of the last prompt only; the calls of the earlier turns are in `earlier`.
+function parseStream(stdout, turns = 1) {
+  const out = { skills: [], earlier: [], cost: 0, plugins: null, error: null, compacted: false };
+  let done = 0;
+  for (const line of (stdout || '').split('\n')) {
     if (!line.trim()) continue;
     let e; try { e = JSON.parse(line); } catch { continue; }
-    if (e.type === 'system' && e.subtype === 'init') out.plugins = (e.plugins || []).map((p) => p.name);
+    if (e.type === 'system' && e.subtype === 'init') out.plugins = out.plugins || (e.plugins || []).map((p) => p.name);
+    if (e.type === 'system' && e.subtype === 'compact_boundary') out.compacted = true;
     if (e.type === 'assistant') {
       for (const b of e.message?.content || []) {
-        if (b.type === 'tool_use' && b.name === 'Skill') out.skills.push(String(b.input?.skill || ''));
+        if (b.type === 'tool_use' && b.name === 'Skill') (done >= turns - 1 ? out.skills : out.earlier).push(String(b.input?.skill || ''));
       }
     }
     if (e.type === 'result') {
-      out.cost = e.total_cost_usd || 0;
+      done++;
+      // In one session the reported cost is cumulative, so the highest value is the total.
+      out.cost = Math.max(out.cost, e.total_cost_usd || 0);
       // Running out of turns is a normal end (the case is graded on the skills called so far).
       if (e.terminal_reason === 'api_error') out.error = `api error: ${String(e.result || e.terminal_reason).slice(0, 200)}`;
       if (e.terminal_reason === 'max_turns') out.maxTurns = true;
     }
   }
+  if (!out.error && turns > 1 && done < turns) out.error = `the session answered ${done} of ${turns} prompts`;
+  return out;
+}
+
+function runOnce(c, home, projectSettings, o = {}) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'env-trigger-'));
+  const prompts = [...(c.setup || []), c.prompt];
+  const many = prompts.length > 1;
+  let res;
+  try {
+    prepareCwd(cwd, projectSettings, { init: o.init, moskills: o.moskills, home, caseDir: c.dir });
+    // Earlier turns and the graded prompt go into one session, so a compaction happens inside it.
+    const input = many
+      ? prompts.map((p) => JSON.stringify({ type: 'user', message: { role: 'user', content: p } })).join('\n') + '\n'
+      : c.prompt;
+    res = spawnSync('claude', [
+      '-p', '--output-format', 'stream-json', '--verbose', ...(many ? ['--input-format', 'stream-json'] : []),
+      '--max-turns', String(c.maxTurns), '--allowed-tools', c.tools.join(',')
+    ], { cwd, input, encoding: 'utf8', timeout: 300000 * prompts.length, env: { ...process.env, HOME: home } });
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+  const out = parseStream(res.stdout, prompts.length);
   if (!out.error && (res.error || (res.status !== 0 && !out.plugins))) out.error = String(res.error || res.stderr).slice(0, 300);
   return out;
+}
+
+// Which pack ran the request: superpowers as soon as one of its skills is called, else moskills, else none.
+function ledBy(skills) {
+  if (skills.some((s) => s.startsWith('superpowers:'))) return 'superpowers';
+  return skills.some((s) => s.startsWith('moskills:')) ? 'moskills' : 'none';
 }
 
 function grade(c, skills, forbid = []) {
@@ -145,12 +195,12 @@ function main() {
     const row = { name: c.name, prompt: c.prompt, passed: 0, runs: [] };
     for (let i = 0; i < o.runs; i++) {
       if (report.cost >= o.maxCost) { report.partial = true; break; }
-      const r = runOnce(c, o.home, o.projectSettings);
+      const r = runOnce(c, o.home, o.projectSettings, o);
       report.plugins = report.plugins || r.plugins;
       report.cost += r.cost;
       const ok = !r.error && grade(c, r.skills, o.forbid);
       row.passed += ok ? 1 : 0;
-      row.runs.push({ passed: ok, skills: r.skills, cost: r.cost, error: r.error, maxTurns: !!r.maxTurns });
+      row.runs.push({ passed: ok, skills: r.skills, earlier: r.earlier, compacted: r.compacted, ledBy: ledBy(r.skills), cost: r.cost, error: r.error, maxTurns: !!r.maxTurns });
       process.stderr.write(`${c.name} ${i + 1}/${o.runs}: ${ok ? 'pass' : 'FAIL'} [${r.skills.join(', ') || 'no skill'}]${r.maxTurns ? ' (max turns)' : ''}${r.error ? ' ERROR ' + r.error : ''}\n`);
     }
     report.cases.push(row);
@@ -163,11 +213,18 @@ function main() {
     lines.push(`| ${r.name} | ${r.passed} / ${r.runs.length} | ${Object.entries(fired).map(([s, n]) => `${s} ×${n}`).join(', ')} |`);
   }
   const total = report.cases.reduce((a, r) => a + r.passed, 0), runs = report.cases.reduce((a, r) => a + r.runs.length, 0);
-  lines.push('', `${total} / ${runs} runs passed, $${report.cost.toFixed(2)}${report.partial ? ' (stopped at --max-cost-usd)' : ''}`);
+  const all = report.cases.flatMap((r) => r.runs);
+  const led = { moskills: 0, superpowers: 0, none: 0 };
+  for (const run of all) led[run.ledBy]++;
+  const multi = all.filter((run) => run.earlier.length || run.compacted);
+  lines.push('', `led by: moskills ${led.moskills}, superpowers ${led.superpowers}, no skill ${led.none}`);
+  if (multi.length) lines.push(`runs with earlier turns: ${multi.length}, of which ${multi.filter((run) => run.compacted).length} compacted`);
+  lines.push(`${total} / ${runs} runs passed, $${report.cost.toFixed(2)}${report.partial ? ' (stopped at --max-cost-usd)' : ''}`);
   console.log(lines.join('\n'));
   if (o.out) fs.writeFileSync(o.out, JSON.stringify(report, null, 2));
-  process.exitCode = total === runs && !report.partial ? 0 : 1;
+  const enough = o.minPass === undefined ? total === runs : total >= o.minPass;
+  process.exitCode = enough && !report.partial ? 0 : 1;
 }
 
 if (require.main === module) main();
-module.exports = { args, readCase, grade, prepareCwd, prepareHome, CLAUDE_MD_MARKER, COST_PER_RUN_USD };
+module.exports = { args, readCase, grade, parseStream, ledBy, prepareCwd, prepareHome, CLAUDE_MD_MARKER, COST_PER_RUN_USD };
