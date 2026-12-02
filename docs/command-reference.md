@@ -491,6 +491,7 @@ Project (add `--target <path>`, default is the current folder):
 | `moskills notice [--hook]` | One line when the project version differs from the installed one, or a newer moskills is on GitHub (checked daily) |
 | `moskills version-check [--hook] [--release <x.y.z>]` | Local `VERSION` vs origin's default branch, commits behind, latest tag (never fails). `--release` also reads npm and exits 1 when the version is not new, its tag exists, or the checkout is behind |
 | `moskills ste-lint [--warn] [--avoid <term>=<use>] [--glossary <file>] <file\|dir>...` | STE80 writing rules for Markdown: S1/S2 sentence length and S7 avoided terms are errors (exit 1 unless `--warn`); S3–S6 are warnings. `--glossary` reads `shared-language` entries (`Term:` / `Avoid Saying:`) |
+| `moskills release-notes [<version>] [--check] [--cut <version>]` | Print the GitHub release text for a version from its `CHANGELOG.md` section: headings one level up, an install line (npm packages), a compare link to the previous tag. `--check` exits 1 when the section is missing or empty; `--cut` renames `## Unreleased` to the version ([release notes](release-notes.md)) |
 | `moskills plugin-autoupdate [--check]` | Turn on (or check) Claude Code auto-update for the moskills marketplace |
 
 Project status reads saved notes without changing files or checking evidence:

@@ -40,6 +40,7 @@
     "docs/live-session.md",
     "docs/panel-host.md",
     "docs/ste80.md",
+    "docs/release-notes.md",
     "docs/profiles.md"
   ],
   "scripts": {

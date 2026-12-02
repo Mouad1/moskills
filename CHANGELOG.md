@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Highlights
+
+#### 1. Release pages written from the changelog
+
+- **What it does:** every pushed version tag gets a GitHub release whose text is the matching `CHANGELOG.md` section, with an install line and a compare link. Before, only 0.9.4 had a release page; 0.10.0 and 0.10.1 had tags and no page.
+- **Why it lasts:** the page comes from the changelog, so the two never disagree. The release check refuses a `VERSION` bump without a changelog section, and the standard asks for an entry with each change that matters.
+- **Cost:** one command and one workflow, no dependency. Any repository with `## <version>` headings can use them.
+
+### Added
+
+- **`moskills release-notes`:** prints the release text for a version from its `CHANGELOG.md` section. Headings move up one level, then an install line (npm packages only) and a compare link to the previous tag follow. `--check` exits 1 when the section is missing or empty. `--cut <version>` renames `## Unreleased` to the version and starts a new empty one.
+- **`release notes` workflow:** on each `v*` tag, creates the GitHub release with that text, or updates the text when the release exists. Run it by hand to write the page of an older tag. The tag is read from an environment variable, never pasted into the script.
+- **Changelog format:** `docs/release-notes.md` gives the groups (Highlights, Added, Changed, Fixed), the three Highlights lines (what it does, why it lasts, cost), the release steps and how to reuse the workflow in another repository.
+
+### Changed
+
+- **Release check:** a PR that changes `VERSION` now also fails when `CHANGELOG.md` has no section for that version.
+- **Standard rule:** `base.md` asks for an entry under `## Unreleased` for each change that matters to users, and a Highlights entry for an important one.
+
 ## 0.10.1
 
 - **README: clear output section:** a new section shows STE80 (three rules and a before/after example) and the output ladder (rungs, triggers and one example request each). It ends with the `ste-lint` command and the skills that run it.
