@@ -53,6 +53,15 @@ test('the moskills skill does each stage by default; a helper only when the driv
   assert.doesNotMatch(stages, /helper or \/preview/);
 });
 
+test('the standard explains the ask value and the one question for a project with no saved driver', () => {
+  const stages = section(base, 'Stages and gates');
+  assert.match(stages, /`moskills` \(the default\), `superpowers` or `ask`/);
+  assert.match(stages, /When the driver is `ask`, ask the user at the start of each stage/);
+  assert.match(stages, /no driver is saved, ask the user once/);
+  assert.match(stages, /`moskills driver <value>`/);
+  assert.match(stages, /Do not ask again in this project/);
+});
+
 test('no moskills text hands a stage to another skill pack', () => {
   const preview = fs.readFileSync(path.join(root, 'templates/claude/skills/preview/SKILL.md'), 'utf8');
   const description = preview.match(/^description: (.*)$/m)[1];

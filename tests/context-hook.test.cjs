@@ -8,8 +8,10 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const cli = path.join(root, 'moskills');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills context '));
-const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1' };
+// An empty Claude Code config folder: the plugins of this machine must not change the output.
+const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1', CLAUDE_CONFIG_DIR: path.join(scratch, 'claude-config') };
 delete env.MOSKILLS_NO_CONTEXT;
+delete env.MOSKILLS_LEAD;
 test.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 
 function project(name, files = {}) {
@@ -121,4 +123,90 @@ test('plugin registers the prompt hook and the session start hook for every sour
 
 test('seeded STATE template carries a Findings section', () => {
   assert.match(fs.readFileSync(path.join(root, 'templates/project/STATE.md'), 'utf8'), /^## Findings$/m);
+});
+
+// ---------- next step: one line after the routing line, when moskills does the stages next to superpowers ----------
+
+// A Claude config folder where superpowers is installed next to moskills.
+function configWithSuperpowers(name) {
+  const dir = path.join(scratch, name);
+  fs.mkdirSync(path.join(dir, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugins', 'installed_plugins.json'),
+    JSON.stringify({ version: 2, plugins: { 'superpowers@claude-plugins-official': [{ scope: 'user' }], 'moskills@moskills': [{ scope: 'user' }] } }, null, 2));
+  return dir;
+}
+const withSp = { CLAUDE_CONFIG_DIR: configWithSuperpowers('config-sp') };
+const start = (dir, extraEnv) => {
+  const out = context(dir, ['--event', 'SessionStart'], extraEnv);
+  return out ? JSON.parse(out).hookSpecificOutput.additionalContext : '';
+};
+const ROUTING = /The driver of this project is moskills/;
+const nextSteps = text => text.split('\n').filter(l => l.startsWith('Next step: '));
+function addRun(dir, id = 'export', tasks = 'one,two') {
+  fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 1;\n');
+  const r = spawnSync('node', [path.join(root, 'lib/run-state-cli.cjs'), 'init', '--id', id, '--goal', 'g', '--scope', 'a.js', '--tasks', tasks],
+    { cwd: dir, env: { ...env, MOSKILLS_NO_NOTES: '1' }, encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+}
+function prove(dir, task) {
+  const r = spawnSync('node', [path.join(root, 'lib/run-state-cli.cjs'), 'wrap', '--id', 'export', '--task', task, '--auto-complete', '--silent', '--', 'node', '-e', '0'],
+    { cwd: dir, env: { ...env, MOSKILLS_NO_NOTES: '1' }, encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+}
+
+test('next step: one line for each project state, after the routing line', () => {
+  const empty = project('next-empty', { '.claude/STATE.md': seededState, 'tasks/todo.md': seededTodo });
+  const emptyText = start(empty, withSp);
+  assert.match(emptyText, /\.claude\/STATE\.md and tasks\/todo\.md are empty/);
+  assert.deepEqual(nextSteps(emptyText), ['Next step: no scope is recorded. Start with moskills:preview.']);
+  assert.ok(emptyText.indexOf('Next step: ') > emptyText.search(ROUTING), 'the next step comes after the routing line');
+
+  const noRun = project('next-no-run', { '.claude/STATE.md': filled });
+  assert.deepEqual(nextSteps(start(noRun, withSp)),
+    ['Next step: a plan is recorded without a run. Start the run, then build with moskills:tdd or moskills:modular-build.']);
+
+  const open = project('next-open', { '.claude/STATE.md': filled });
+  addRun(open);
+  const first = nextSteps(start(open, withSp));
+  assert.equal(first.length, 1);
+  assert.match(first[0], /^Next step: run export, task \S+ is next\. Build it with moskills:tdd\.$/);
+  const [, firstTask] = first[0].match(/task (\S+) is next/);
+  prove(open, firstTask);
+  const second = nextSteps(start(open, withSp));
+  assert.match(second[0], /^Next step: run export, task \S+ is next\. Build it with moskills:tdd\.$/);
+  const [, secondTask] = second[0].match(/task (\S+) is next/);
+  assert.notEqual(secondTask, firstTask);
+  prove(open, secondTask);
+  assert.deepEqual(nextSteps(start(open, withSp)), ['Next step: all tasks of run export have proof. Invoke moskills:gatekeeper.']);
+});
+
+test('next step: only at session start, and only when moskills does the stages next to superpowers', () => {
+  const dir = project('next-off', { '.claude/STATE.md': filled });
+  assert.match(start(dir, withSp), ROUTING);
+  assert.deepEqual(nextSteps(start(dir)), [], 'superpowers is not installed');
+  const prompt = JSON.parse(context(dir, ['--event', 'UserPromptSubmit'], withSp)).hookSpecificOutput.additionalContext;
+  assert.deepEqual(nextSteps(prompt), []);
+  assert.deepEqual(nextSteps(context(dir, [], withSp)), []);
+  const off = start(dir, { ...withSp, MOSKILLS_LEAD: '0' });
+  assert.deepEqual(nextSteps(off), [], 'MOSKILLS_LEAD=0');
+  assert.doesNotMatch(off, /The driver of this project/, 'MOSKILLS_LEAD=0 also removes the routing line');
+  assert.match(off, /moskills saved plan/, 'the saved plan stays');
+  for (const driver of ['superpowers', 'ask']) {
+    const other = project(`next-driver-${driver}`, { '.claude/STATE.md': filled });
+    fs.writeFileSync(path.join(other, '.moskills.json'), JSON.stringify({ standard: 'moskills', driver }));
+    const text = start(other, withSp);
+    assert.match(text, new RegExp(`The driver of this project is ${driver}`));
+    assert.deepEqual(nextSteps(text), [], `driver ${driver}`);
+  }
+});
+
+test('routing line and next step: 1,200 characters or fewer with the longest next-step line', () => {
+  const dir = project('next-size', { '.claude/STATE.md': filled });
+  fs.writeFileSync(path.join(dir, '.moskills.json'), JSON.stringify({ standard: 'moskills', driver: 'moskills' }));
+  const long = 'x'.repeat(150);
+  addRun(dir, long, long);
+  const text = start(dir, withSp);
+  const block = text.slice(text.search(ROUTING));
+  assert.match(block, /^Next step: run x{40}, task \S{1,40} is next\./m);
+  assert.ok(block.length <= 1200, `routing line and next step have ${block.length} characters`);
 });
