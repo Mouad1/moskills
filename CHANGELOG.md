@@ -2,8 +2,55 @@
 
 ## Unreleased
 
-- **The standard keeps its stages:** the moskills skill of each stage now does the work, also when superpowers is installed. A superpowers skill is the helper of a stage only when `.moskills.json` has `"driver": "superpowers"`. Before, the stage table named the superpowers skill first for three stages. The `/preview` description and the session-start reminder no longer tell the agent to let another skill pack run a stage. Measured before this change, with both plugins installed: moskills ran 18 of 42 routing runs (`docs/evals.md`).
+### Highlights
+
+#### 1. Abuse-case tests in `tdd` (the biggest gain)
+
+- **What it catches:** the holes that actually get exploited are about behavior: User A reading User B's data, a direct API call skipping the form's checks, a reset token that works twice. A scanner can't find these and a code review often misses them. Only a test does.
+- **Why it lasts:** a test stays in the suite. If a later AI change breaks the check, the build goes red. A checklist or a prompt is forgotten after one run.
+- **Cost:** no new skill and no new tool. It builds on `tdd` + `run-state`, and gatekeeper already blocks when proof is missing. It works in any language.
+
+#### 2. Short security rules in the managed layer
+
+- **What it does:** it stops the hole before the code is written. Without rules, the AI brings back a fixed hole in another file the next day.
+- **Cost:** nine short lines. This layer loads in every session, so the rules reach every task.
+
+#### 3. A secret check run by code, not by the agent (pre-commit and `doctor`)
+
+- **Why:** a leaked secret is the one mistake you can't undo. Once it's pushed, the key must be rotated, and cleaning git history is painful. Everything else can be fixed in a later commit.
+- **Why code:** a hook runs every time. A prompt runs only when the agent remembers it.
+- **Cost:** gitleaks runs when it's installed. If not, a built-in pattern check in Node, so no new dependency.
+
+| Item | Prevents | Detects | Runs on its own | Lasts |
+| --- | --- | --- | --- | --- |
+| Abuse-case tests | – | ✅ behavior holes | ✅ in CI and gatekeeper | ✅ |
+| Managed rules | ✅ | – | ✅ every session | ✅ |
+| Secret hook | ✅ irreversible leaks | ✅ | ✅ | ✅ |
+
+#### 4. Release pages written from the changelog
+
+- **What it does:** every pushed version tag gets a GitHub release whose text is the matching `CHANGELOG.md` section, with an install line and a compare link. Before, only 0.9.4 had a release page; 0.10.0 and 0.10.1 had tags and no page.
+- **Why it lasts:** the page comes from the changelog, so the two never disagree. The release check refuses a `VERSION` bump without a changelog section, and the standard asks for an entry with each change that matters.
+- **Cost:** one command and one workflow, no dependency. Any repository with `## <version>` headings can use them.
+
+### Added
+
+- **Abuse cases in `/tdd`:** when a behavior adds an entry point, data that a user owns, or a single-use token, `/tdd` writes four red tests first: no identity, another user's ID, invalid input sent past the UI, and a single-use token used twice. Each one runs through `run-state wrap`. A case that does not apply is skipped with a reason.
+- **Security rules in the standard:** `base.md` has a new `## Security` section with nine rules that name no framework or vendor: secrets, separate environments and smallest permissions, identity and ownership on the server, the user ID from the session, server-side validation, no SQL, shell or HTML from joined strings, generic errors, abuse-case tests, and rotating a pushed key. Projects get it with `moskills sync`.
+- **`moskills secret-scan`:** the Git pre-commit guard refuses a commit whose added lines hold a secret. Built-in patterns (private keys, common provider key formats, credentials in a URL, secret values in env files) always run; gitleaks runs too when it is installed. A finding names the file, line and rule, and never prints the full value. `moskills-allow-secret` on a line skips it; `MOSKILLS_NO_SECRET_SCAN=1` skips the check with a warning. Without Node.js the guard warns and does not block.
+- **Doctor secret checks:** `moskills doctor` prints `lock secret-scan: hard (git pre-commit, built-in)` or `missing` with the fix. It fails when an env file tracked by git holds a secret value (`.env.example` and placeholders do not count), and warns when `.env` is not ignored.
+- **`docs/security.md`:** the three layers, what each one prevents or detects, and what to do when a key was pushed.
+- **`moskills release-notes`:** prints the release text for a version from its `CHANGELOG.md` section. Headings move up one level, then an install line (only when npm has that version) and a compare link to the previous tag follow. `--check` exits 1 when the section is missing or empty. `--cut <version>` renames `## Unreleased` to the version and starts a new empty one.
+- **`release notes` workflow:** on each `v*` tag, creates the GitHub release with that text, or updates the text when the release exists. Run it by hand to write the page of an older tag. The tag is read from an environment variable, never pasted into the script.
+- **Changelog format:** `docs/release-notes.md` gives the groups (Highlights, Added, Changed, Fixed), the three Highlights lines (what it does, why it lasts, cost), the release steps and how to reuse the workflow in another repository.
 - **Driver setting:** `moskills driver [moskills|superpowers|ask]` shows or saves the skill pack that does the work of the stages in a project (`"driver"` in `.moskills.json`). `ask` makes the agent ask the user at each stage. When moskills and superpowers are both installed and the project has no saved driver, the session start tells the agent to ask the user once and save the answer. `moskills sync` keeps the saved value.
+
+### Changed
+
+- The secret rule moved from `## Rules` to `## Security` in `base.md`, so the standard states it once.
+- **Release check:** a PR that changes `VERSION` now also fails when `CHANGELOG.md` has no section for that version.
+- **Standard rule:** `base.md` asks for an entry under `## Unreleased` for each change that matters to users, and a Highlights entry for an important one.
+- **The standard keeps its stages:** the moskills skill of each stage now does the work, also when superpowers is installed. A superpowers skill is the helper of a stage only when `.moskills.json` has `"driver": "superpowers"`. Before, the stage table named the superpowers skill first for three stages. The `/preview` description and the session-start reminder no longer tell the agent to let another skill pack run a stage. Measured before this change, with both plugins installed: moskills ran 18 of 42 routing runs (`docs/evals.md`).
 
 ## 0.10.1
 

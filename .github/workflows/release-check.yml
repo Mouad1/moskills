@@ -2,6 +2,7 @@ name: release check
 
 # A PR that changes VERSION must name a version that is newer than npm latest,
 # has no tag on origin, and starts from current main (moskills version-check --release).
+# CHANGELOG.md must have a section for it: the release page is built from it.
 on:
   pull_request:
     paths: [VERSION]
@@ -22,3 +23,5 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: sh moskills version-check --release "$(cat VERSION)"
+      # The release page is written from this section, so it must exist.
+      - run: node lib/release-notes.cjs "$(cat VERSION)" --check

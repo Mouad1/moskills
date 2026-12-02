@@ -28,35 +28,58 @@ resolve_link() {
   printf '%s\n' "$self"
 }
 
-# lib/commit-gate.cjs lives in the moskills install, not in the project.
+# lib/*.cjs lives in the moskills install, not in the project.
 # init records that install in .claude/hooks/moskills-root. PATH and
 # MOSKILLS_ROOT cover a terminal where the pointer is missing.
-commit_gate_script() {
-  if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/commit-gate.cjs" ]; then
-    printf '%s\n' "$MOSKILLS_ROOT/lib/commit-gate.cjs"
+moskills_lib() { # $1 = file name in lib/
+  if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/$1" ]; then
+    printf '%s\n' "$MOSKILLS_ROOT/lib/$1"
     return 0
   fi
   if [ -f .claude/hooks/moskills-root ]; then
     root=$(sed -n '1p' .claude/hooks/moskills-root | tr -d '\r')
-    if [ -n "$root" ] && [ -f "$root/lib/commit-gate.cjs" ]; then
-      printf '%s\n' "$root/lib/commit-gate.cjs"
+    if [ -n "$root" ] && [ -f "$root/lib/$1" ]; then
+      printf '%s\n' "$root/lib/$1"
       return 0
     fi
   fi
   if command -v moskills >/dev/null 2>&1; then
     bin=$(resolve_link "$(command -v moskills)")
     dir=$(CDPATH= cd -- "$(dirname -- "$bin")" && pwd)
-    if [ -f "$dir/lib/commit-gate.cjs" ]; then
-      printf '%s\n' "$dir/lib/commit-gate.cjs"
+    if [ -f "$dir/lib/$1" ]; then
+      printf '%s\n' "$dir/lib/$1"
       return 0
     fi
-    if [ -f "$dir/../lib/commit-gate.cjs" ]; then
+    if [ -f "$dir/../lib/$1" ]; then
       parent=$(CDPATH= cd -- "$dir/.." && pwd)
-      printf '%s\n' "$parent/lib/commit-gate.cjs"
+      printf '%s\n' "$parent/lib/$1"
       return 0
     fi
   fi
   return 1
+}
+
+commit_gate_script() {
+  moskills_lib commit-gate.cjs
+}
+
+# Exit 1 when the staged lines add a secret (lib/secret-scan.cjs: built-in
+# patterns, plus gitleaks when installed). A missing node or install only
+# warns: the scan must not block every commit on a machine without Node.
+check_secrets() {
+  if ! command -v node >/dev/null 2>&1; then
+    say_err 'agent-guard: secret scan skipped (node not found)'
+    return 0
+  fi
+  scan=$(moskills_lib secret-scan.cjs) || {
+    say_err 'agent-guard: secret scan skipped (set MOSKILLS_ROOT to the moskills install)'
+    return 0
+  }
+  status=0
+  node "$scan" --staged || status=$?
+  [ "$status" -eq 1 ] && return 1
+  [ "$status" -eq 0 ] || say_err 'agent-guard: secret scan could not run'
+  return 0
 }
 
 # Exit 1 when staged files have missing, failed, or stale run proof.
@@ -132,6 +155,10 @@ while IFS= read -r staged_file; do
 done <<EOF
 $staged_files
 EOF
+
+if ! check_secrets; then
+  mark_failure 'secret found in staged changes'
+fi
 
 if [ -f package.json ]; then
   say 'agent-guard: suggested Node validation: npm test'
