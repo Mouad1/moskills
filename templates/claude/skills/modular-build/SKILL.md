@@ -1,6 +1,6 @@
 ---
 name: modular-build
-description: "Use when: building an app or large feature in parts (modules, screens, layers) where each part should be tested, visually checked when it has UI, and accepted by the user before the next one starts."
+description: "Writes the implementation plan as an ordered list of modules and builds them one at a time: each module has its tasks, is built test-first, gets a visual check when it has UI, and needs the user's acceptance before the next one starts. Use when a spec is approved and the user asks for the implementation plan, or asks to build an app or a large feature part by part or task by task, even if the user does not say module."
 ---
 
 # Modular Build
