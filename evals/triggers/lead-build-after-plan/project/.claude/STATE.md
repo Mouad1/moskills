@@ -2,7 +2,7 @@
 
 ## Current run
 
-- **Request / agreed outcome:** CSV export of the monthly report; plan in tasks/todo.md, approved 2026-12-01
+- **Request / agreed outcome:** CSV export of the monthly report
 - **Status:** active
 - **Next action / blocker:** Build task 1
 
@@ -15,3 +15,5 @@
 - Task 1, Task 2.
 
 ## Findings
+
+- The user approved the plan in tasks/todo.md on 2026-12-01.

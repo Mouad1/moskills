@@ -2,7 +2,7 @@
 
 ## Agreed scope
 
-- Request / outcome: CSV export of the monthly report.
+- Request / outcome: CSV export of the monthly report
 - Acceptance criteria / exclusions: `toCsv(rows)` in export.js returns one header line and one line per row; commas in a value are quoted.
 
 ## Checklist

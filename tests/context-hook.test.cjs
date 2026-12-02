@@ -8,10 +8,8 @@ const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const cli = path.join(root, 'moskills');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills context '));
-// A Claude config folder without plugins, so the developer's own install never changes a result.
-const noPlugins = path.join(scratch, 'config-none');
-fs.mkdirSync(noPlugins);
-const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1', CLAUDE_CONFIG_DIR: noPlugins };
+// An empty Claude Code config folder: the plugins of this machine must not change the output.
+const env = { ...process.env, MOSKILLS_NO_UPDATE_CHECK: '1', CLAUDE_CONFIG_DIR: path.join(scratch, 'claude-config') };
 delete env.MOSKILLS_NO_CONTEXT;
 delete env.MOSKILLS_LEAD;
 test.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -127,37 +125,26 @@ test('seeded STATE template carries a Findings section', () => {
   assert.match(fs.readFileSync(path.join(root, 'templates/project/STATE.md'), 'utf8'), /^## Findings$/m);
 });
 
-// ---------- lead block: moskills leads next to superpowers ----------
+// ---------- next step: one line after the routing line, when moskills does the stages next to superpowers ----------
 
-// A Claude config folder where superpowers is installed. `user` is the value in the user settings.
-function configWithSuperpowers(name, user) {
+// A Claude config folder where superpowers is installed next to moskills.
+function configWithSuperpowers(name) {
   const dir = path.join(scratch, name);
   fs.mkdirSync(path.join(dir, 'plugins'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'plugins', 'installed_plugins.json'),
     JSON.stringify({ version: 2, plugins: { 'superpowers@claude-plugins-official': [{ scope: 'user' }], 'moskills@moskills': [{ scope: 'user' }] } }, null, 2));
-  if (user !== undefined) {
-    fs.writeFileSync(path.join(dir, 'settings.json'),
-      JSON.stringify({ enabledPlugins: { 'superpowers@claude-plugins-official': user, 'moskills@moskills': true } }, null, 2));
-  }
   return dir;
 }
-const withSp = { CLAUDE_CONFIG_DIR: configWithSuperpowers('config-sp', true) };
-const standardWithDriver = { '.claude/standard/base.md': '## Stages and gates\nThe project sets it with `"driver"` in `.moskills.json`.\n' };
+const withSp = { CLAUDE_CONFIG_DIR: configWithSuperpowers('config-sp') };
 const start = (dir, extraEnv) => {
   const out = context(dir, ['--event', 'SessionStart'], extraEnv);
   return out ? JSON.parse(out).hookSpecificOutput.additionalContext : '';
 };
-const LEAD = /^moskills leads the workflow in this project\./;
-const PAIRS = [
-  ['moskills:preview', 'superpowers:brainstorming'],
-  ['moskills:modular-build', 'superpowers:writing-plans'],
-  ['moskills:tdd', 'superpowers:test-driven-development'],
-  ['moskills:diagnose', 'superpowers:systematic-debugging'],
-  ['moskills:gatekeeper', 'superpowers:verification-before-completion'],
-];
-function addRun(dir, tasks = 'one,two') {
+const ROUTING = /The driver of this project is moskills/;
+const nextSteps = text => text.split('\n').filter(l => l.startsWith('Next step: '));
+function addRun(dir, id = 'export', tasks = 'one,two') {
   fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 1;\n');
-  const r = spawnSync('node', [path.join(root, 'lib/run-state-cli.cjs'), 'init', '--id', 'export', '--goal', 'g', '--scope', 'a.js', '--tasks', tasks],
+  const r = spawnSync('node', [path.join(root, 'lib/run-state-cli.cjs'), 'init', '--id', id, '--goal', 'g', '--scope', 'a.js', '--tasks', tasks],
     { cwd: dir, env: { ...env, MOSKILLS_NO_NOTES: '1' }, encoding: 'utf8', timeout: 60000 });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 }
@@ -167,98 +154,59 @@ function prove(dir, task) {
   assert.equal(r.status, 0, r.stdout + r.stderr);
 }
 
-test('lead block when superpowers is enabled: first in the session-start context, with each skill pair', () => {
-  const dir = project('lead-on', { ...standardWithDriver, '.claude/STATE.md': filled });
-  const text = start(dir, withSp);
-  assert.match(text, LEAD);
-  assert.match(text, /Stages and gates.*\.claude\/standard\/base\.md/);
-  for (const [ours, theirs] of PAIRS) {
-    const line = text.split('\n').find(l => l.includes(ours));
-    assert.ok(line, `no line for ${ours}`);
-    assert.ok(line.includes(theirs), `${ours} line does not name ${theirs}`);
-  }
-  assert.match(text, /moskills:checkpoint/);
-  assert.match(text, /moskills:handoff/);
-  assert.ok(text.indexOf('moskills leads') < text.indexOf('moskills saved plan'), 'the lead block comes before the saved plan');
-  assert.match(text, /Goal: Ship the "context" hook/);
-});
-
-test('lead block: only at session start', () => {
-  const dir = project('lead-prompt', { ...standardWithDriver, '.claude/STATE.md': filled });
-  const prompt = JSON.parse(context(dir, ['--event', 'UserPromptSubmit'], withSp)).hookSpecificOutput.additionalContext;
-  assert.doesNotMatch(prompt, /moskills leads/);
-  assert.doesNotMatch(context(dir, [], withSp), /moskills leads/);
-});
-
-test('no lead block without superpowers, with superpowers switched off, or with lead off', () => {
-  const dir = project('lead-off', { ...standardWithDriver, '.claude/STATE.md': filled });
-  assert.doesNotMatch(start(dir), /moskills leads/, 'superpowers is not installed');
-  assert.doesNotMatch(start(dir, { CLAUDE_CONFIG_DIR: configWithSuperpowers('config-sp-off', false) }), /moskills leads/, 'user settings switch it off');
-  assert.doesNotMatch(start(dir, { ...withSp, MOSKILLS_LEAD: '0' }), /moskills leads/, 'MOSKILLS_LEAD=0');
-  assert.equal(context(dir, ['--event', 'SessionStart'], { ...withSp, MOSKILLS_NO_CONTEXT: '1' }), '');
-  const helper = project('lead-driver', { ...standardWithDriver, '.claude/STATE.md': filled });
-  fs.writeFileSync(path.join(helper, '.moskills.json'), '{\n  "standard": "moskills",\n  "driver": "superpowers"\n}\n');
-  assert.doesNotMatch(start(helper, withSp), /moskills leads/, 'the driver is superpowers');
-  // notes without .moskills.json: the saved plan still prints, the lead block does not
-  const notes = path.join(scratch, 'notes-only');
-  fs.mkdirSync(path.join(notes, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(notes, '.claude/STATE.md'), filled);
-  const text = start(notes, withSp);
-  assert.match(text, /moskills saved plan/);
-  assert.doesNotMatch(text, /moskills leads/);
-});
-
-test('lead block: the first settings file that names superpowers decides', () => {
-  const sp = 'superpowers@claude-plugins-official';
-  const settings = on => JSON.stringify({ enabledPlugins: { [sp]: on } }, null, 2);
-  const userOff = { CLAUDE_CONFIG_DIR: configWithSuperpowers('config-sp-user-off', false) };
-  const noUserLine = { CLAUDE_CONFIG_DIR: configWithSuperpowers('config-sp-no-line') };
-  const base = { ...standardWithDriver, '.claude/STATE.md': filled };
-  assert.match(start(project('lead-no-line', base), noUserLine), LEAD, 'installed and named in no settings file: enabled');
-  assert.doesNotMatch(start(project('lead-project-off', { ...base, '.claude/settings.json': settings(false) }), withSp), /moskills leads/);
-  assert.match(start(project('lead-project-on', { ...base, '.claude/settings.json': settings(true) }), userOff), LEAD);
-  assert.doesNotMatch(start(project('lead-local-off', { ...base, '.claude/settings.json': settings(true), '.claude/settings.local.json': settings(false) }), withSp), /moskills leads/);
-  // a settings file that does not name the plugin has no effect
-  assert.match(start(project('lead-other-plugin', { ...base, '.claude/settings.local.json': '{ "permissions": { "allow": [] } }' }), withSp), LEAD);
-});
-
-test('lead block: one next-step line for each project state', () => {
-  const empty = project('lead-empty', { ...standardWithDriver, '.claude/STATE.md': seededState, 'tasks/todo.md': seededTodo });
+test('next step: one line for each project state, after the routing line', () => {
+  const empty = project('next-empty', { '.claude/STATE.md': seededState, 'tasks/todo.md': seededTodo });
   const emptyText = start(empty, withSp);
-  assert.match(emptyText, LEAD);
-  assert.match(emptyText, /^Next step: no scope is recorded\. Start with moskills:preview\.$/m);
   assert.match(emptyText, /\.claude\/STATE\.md and tasks\/todo\.md are empty/);
-  assert.doesNotMatch(emptyText, /moskills saved plan/);
+  assert.deepEqual(nextSteps(emptyText), ['Next step: no scope is recorded. Start with moskills:preview.']);
+  assert.ok(emptyText.indexOf('Next step: ') > emptyText.search(ROUTING), 'the next step comes after the routing line');
 
-  const noRun = project('lead-no-run', { ...standardWithDriver, '.claude/STATE.md': filled });
-  assert.match(start(noRun, withSp), /^Next step: a plan is recorded without a run\. Start the run, then build with moskills:tdd or moskills:modular-build\.$/m);
+  const noRun = project('next-no-run', { '.claude/STATE.md': filled });
+  assert.deepEqual(nextSteps(start(noRun, withSp)),
+    ['Next step: a plan is recorded without a run. Start the run, then build with moskills:tdd or moskills:modular-build.']);
 
-  const open = project('lead-open', { ...standardWithDriver, '.claude/STATE.md': filled });
+  const open = project('next-open', { '.claude/STATE.md': filled });
   addRun(open);
-  assert.match(start(open, withSp), /^Next step: run export, task task-1 is next\. Build it with moskills:tdd\.$/m);
-  prove(open, 'task-1');
-  assert.match(start(open, withSp), /^Next step: run export, task task-2 is next\. Build it with moskills:tdd\.$/m);
-  prove(open, 'task-2');
-  assert.match(start(open, withSp), /^Next step: all tasks of run export have proof\. Invoke moskills:gatekeeper\.$/m);
-  assert.equal(start(open, withSp).split('\n').filter(l => l.startsWith('Next step: ')).length, 1);
+  const first = nextSteps(start(open, withSp));
+  assert.equal(first.length, 1);
+  assert.match(first[0], /^Next step: run export, task \S+ is next\. Build it with moskills:tdd\.$/);
+  const [, firstTask] = first[0].match(/task (\S+) is next/);
+  prove(open, firstTask);
+  const second = nextSteps(start(open, withSp));
+  assert.match(second[0], /^Next step: run export, task \S+ is next\. Build it with moskills:tdd\.$/);
+  const [, secondTask] = second[0].match(/task (\S+) is next/);
+  assert.notEqual(secondTask, firstTask);
+  prove(open, secondTask);
+  assert.deepEqual(nextSteps(start(open, withSp)), ['Next step: all tasks of run export have proof. Invoke moskills:gatekeeper.']);
 });
 
-test('lead block size and pairs: 1,200 characters or fewer with the longest next-step line', () => {
-  const dir = project('lead-size', { ...standardWithDriver, '.claude/STATE.md': filled });
-  fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 1;\n');
+test('next step: only at session start, and only when moskills does the stages next to superpowers', () => {
+  const dir = project('next-off', { '.claude/STATE.md': filled });
+  assert.match(start(dir, withSp), ROUTING);
+  assert.deepEqual(nextSteps(start(dir)), [], 'superpowers is not installed');
+  const prompt = JSON.parse(context(dir, ['--event', 'UserPromptSubmit'], withSp)).hookSpecificOutput.additionalContext;
+  assert.deepEqual(nextSteps(prompt), []);
+  assert.deepEqual(nextSteps(context(dir, [], withSp)), []);
+  const off = start(dir, { ...withSp, MOSKILLS_LEAD: '0' });
+  assert.deepEqual(nextSteps(off), [], 'MOSKILLS_LEAD=0');
+  assert.doesNotMatch(off, /The driver of this project/, 'MOSKILLS_LEAD=0 also removes the routing line');
+  assert.match(off, /moskills saved plan/, 'the saved plan stays');
+  for (const driver of ['superpowers', 'ask']) {
+    const other = project(`next-driver-${driver}`, { '.claude/STATE.md': filled });
+    fs.writeFileSync(path.join(other, '.moskills.json'), JSON.stringify({ standard: 'moskills', driver }));
+    const text = start(other, withSp);
+    assert.match(text, new RegExp(`The driver of this project is ${driver}`));
+    assert.deepEqual(nextSteps(text), [], `driver ${driver}`);
+  }
+});
+
+test('routing line and next step: 1,200 characters or fewer with the longest next-step line', () => {
+  const dir = project('next-size', { '.claude/STATE.md': filled });
+  fs.writeFileSync(path.join(dir, '.moskills.json'), JSON.stringify({ standard: 'moskills', driver: 'moskills' }));
   const long = 'x'.repeat(150);
-  const r = spawnSync('node', [path.join(root, 'lib/run-state-cli.cjs'), 'init', '--id', long, '--goal', 'g', '--scope', 'a.js', '--tasks', long],
-    { cwd: dir, env: { ...env, MOSKILLS_NO_NOTES: '1' }, encoding: 'utf8', timeout: 60000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+  addRun(dir, long, long);
   const text = start(dir, withSp);
-  const block = text.slice(0, text.indexOf('moskills saved plan'));
-  assert.match(block, /^Next step: run x{40}, task task-1 is next\./m);
-  assert.ok(block.length <= 1200, `lead block has ${block.length} characters`);
-});
-
-test('lead block in a project with an older standard: no source clause', () => {
-  const dir = project('lead-old-standard', { '.claude/standard/base.md': '## Stages and gates\n| Stage | Helper when installed |\n', '.claude/STATE.md': filled });
-  const text = start(dir, withSp);
-  assert.match(text, LEAD);
-  assert.doesNotMatch(text, /\.claude\/standard\/base\.md/);
+  const block = text.slice(text.search(ROUTING));
+  assert.match(block, /^Next step: run x{40}, task \S{1,40} is next\./m);
+  assert.ok(block.length <= 1200, `routing line and next step have ${block.length} characters`);
 });

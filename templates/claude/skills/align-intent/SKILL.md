@@ -1,6 +1,6 @@
 ---
 name: align-intent
-description: "Use when: requirements, scope, inputs, outputs, success criteria, or non-goals are unclear before coding or starting a new feature."
+description: "Makes a request checkable before coding: restates the outcome, asks at most five questions, and writes the inputs, outputs, success criteria and non-goals. Use when requirements, scope or success criteria are unclear, or when the user wants to agree on what to build before a new feature starts, even if the user does not say align."
 ---
 
 # Align Intent

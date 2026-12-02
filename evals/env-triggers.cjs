@@ -10,12 +10,12 @@
 //                                    [--fail-on-pack NAME]     a run fails when any skill of that plugin is called
 //                                    [--project-settings FILE] copied to .claude/settings.local.json of each run folder
 //                                    [--claude-md FILE]        written as the global CLAUDE.md of the test home
+//                                    [--standard]              each run folder is a project with the moskills standard (moskills init)
 //                                    [--list]                  print the cases, the run count and a cost estimate; run nothing
-//                                    [--init-project]          run `moskills init` in each run folder (a real install: CLAUDE.md, standard, hook)
-//                                    [--moskills DIR]          the moskills checkout whose CLI does that init (default: this one)
+//                                    [--moskills DIR]          the moskills checkout whose CLI does the init of --standard (default: this one)
 //                                    [--min-pass N]            exit 0 when at least N runs pass (default: every run)
 // A case folder can hold two more files next to case.yaml:
-//   project/            copied into the run folder after the init (saved notes, a plan)
+//   project/            copied into the run folder, after the init of --standard (saved notes, a plan)
 //   setup-prompts.txt   earlier turns of the same session, one per line (`/compact` compacts); only the last prompt is graded
 // No dependencies. Needs `claude` on PATH and a credential in the environment.
 const fs = require('node:fs');
@@ -24,7 +24,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 function args(argv) {
-  const o = { runs: 3, tags: [], forbid: [], maxCost: Infinity, cases: path.join(__dirname, 'triggers'), moskills: path.join(__dirname, '..') };
+  const o = { runs: 3, tags: [], forbid: [], standard: false, maxCost: Infinity, cases: path.join(__dirname, 'triggers'), moskills: path.join(__dirname, '..') };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], v = argv[i + 1];
     if (a === '--home') { o.home = v; i++; }
@@ -38,7 +38,7 @@ function args(argv) {
     else if (a === '--project-settings') { o.projectSettings = v; i++; }
     else if (a === '--claude-md') { o.claudeMd = v; i++; }
     else if (a === '--list') { o.list = true; }
-    else if (a === '--init-project') { o.init = true; }
+    else if (a === '--standard') { o.standard = true; }
     else if (a === '--moskills') { o.moskills = v; i++; }
     else if (a === '--min-pass') { o.minPass = Number(v); i++; }
     else throw new Error(`unknown argument: ${a}`);
@@ -81,13 +81,14 @@ const CLAUDE_MD_MARKER = '<!-- written by evals/env-triggers.cjs -->';
 // Measured on 2026-11-24 next to superpowers: 87 runs cost $9.07 (docs/evals.md).
 const COST_PER_RUN_USD = 0.1;
 
-// Prepares the run folder: `moskills init` when asked (a real install), then the files of the case,
-// then the project settings under test (for example a plugin switched off for this project).
-function prepareCwd(cwd, projectSettings, { init, moskills, home, caseDir } = {}) {
-  if (init) {
-    const res = spawnSync('sh', [path.join(moskills, 'moskills'), 'init', '--target', cwd], {
+// Prepares the run folder: the moskills standard when asked (as `moskills init` installs it, with no
+// saved driver), then the files of the case, then the project settings under test (for example a
+// plugin switched off for this project).
+function prepareCwd(cwd, projectSettings, { standard = false, moskills = path.join(__dirname, '..'), home, caseDir } = {}) {
+  if (standard) {
+    const res = spawnSync('sh', [path.join(moskills, 'moskills'), 'init', '--no-hooks', '--target', cwd], {
       encoding: 'utf8', timeout: 120000,
-      env: { ...process.env, HOME: home, MOSKILLS_NO_UPDATE_CHECK: '1', MOSKILLS_CLAUDE: '/nonexistent/claude' }
+      env: { ...process.env, ...(home ? { HOME: home } : {}), MOSKILLS_NO_UPDATE_CHECK: '1', MOSKILLS_CLAUDE: '/nonexistent/claude' }
     });
     if (res.status !== 0) throw new Error(`moskills init failed in ${cwd}: ${res.stderr || res.stdout}`);
   }
@@ -109,11 +110,12 @@ function prepareHome(home, claudeMd) {
   }
 }
 
-// Reads the stream-json output of one session with `turns` prompts. `skills` holds the Skill calls
-// of the last prompt only; the calls of the earlier turns are in `earlier`.
+// Reads the stream-json output of one session. `skills` holds the Skill calls of the last answer
+// only (the calls between the last two results); the calls before it are in `earlier`.
+// `turns` is the number of prompts: each one ends with a result, `/compact` too.
 function parseStream(stdout, turns = 1) {
   const out = { skills: [], earlier: [], cost: 0, plugins: null, error: null, compacted: false };
-  let done = 0;
+  let done = 0, open = [];
   for (const line of (stdout || '').split('\n')) {
     if (!line.trim()) continue;
     let e; try { e = JSON.parse(line); } catch { continue; }
@@ -121,11 +123,14 @@ function parseStream(stdout, turns = 1) {
     if (e.type === 'system' && e.subtype === 'compact_boundary') out.compacted = true;
     if (e.type === 'assistant') {
       for (const b of e.message?.content || []) {
-        if (b.type === 'tool_use' && b.name === 'Skill') (done >= turns - 1 ? out.skills : out.earlier).push(String(b.input?.skill || ''));
+        if (b.type === 'tool_use' && b.name === 'Skill') open.push(String(b.input?.skill || ''));
       }
     }
     if (e.type === 'result') {
       done++;
+      out.earlier.push(...out.skills);
+      out.skills = open;
+      open = [];
       // In one session the reported cost is cumulative, so the highest value is the total.
       out.cost = Math.max(out.cost, e.total_cost_usd || 0);
       // Running out of turns is a normal end (the case is graded on the skills called so far).
@@ -133,25 +138,53 @@ function parseStream(stdout, turns = 1) {
       if (e.terminal_reason === 'max_turns') out.maxTurns = true;
     }
   }
+  // A session that stopped without a result (a timeout): its calls still count, as before.
+  if (open.length) { out.earlier.push(...out.skills); out.skills = open; }
   if (!out.error && turns > 1 && done < turns) out.error = `the session answered ${done} of ${turns} prompts`;
   return out;
+}
+
+// Runs one session with several prompts: the next prompt goes in when the result of the one before
+// arrives. Prompts sent all at once lose the prompt after `/compact` (seen with Claude Code 2.1.332).
+// This file starts itself with --drive for that, so the caller can stay synchronous.
+function drive(prompts, claudeArgs) {
+  const { spawn } = require('node:child_process');
+  const child = spawn('claude', claudeArgs, { stdio: ['pipe', 'pipe', 'inherit'] });
+  let sent = 0, buffer = '';
+  const send = () => child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: prompts[sent++] } }) + '\n');
+  child.stdout.on('data', (d) => {
+    process.stdout.write(d);
+    buffer += d;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (e.type !== 'result') continue;
+      if (sent < prompts.length) send(); else child.stdin.end();
+    }
+  });
+  child.stdin.on('error', () => {}); // the session ended early; the missing results report it
+  child.on('error', (err) => { process.stderr.write(String(err)); process.exitCode = 1; });
+  child.on('close', (code) => { process.exitCode = code ?? 1; });
+  send();
 }
 
 function runOnce(c, home, projectSettings, o = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'env-trigger-'));
   const prompts = [...(c.setup || []), c.prompt];
   const many = prompts.length > 1;
+  const claudeArgs = [
+    '-p', '--output-format', 'stream-json', '--verbose', ...(many ? ['--input-format', 'stream-json'] : []),
+    '--max-turns', String(c.maxTurns), '--allowed-tools', c.tools.join(',')
+  ];
+  const opts = { cwd, encoding: 'utf8', timeout: 300000 * prompts.length, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, HOME: home } };
   let res;
   try {
-    prepareCwd(cwd, projectSettings, { init: o.init, moskills: o.moskills, home, caseDir: c.dir });
+    prepareCwd(cwd, projectSettings, { standard: o.standard, moskills: o.moskills, home, caseDir: c.dir });
     // Earlier turns and the graded prompt go into one session, so a compaction happens inside it.
-    const input = many
-      ? prompts.map((p) => JSON.stringify({ type: 'user', message: { role: 'user', content: p } })).join('\n') + '\n'
-      : c.prompt;
-    res = spawnSync('claude', [
-      '-p', '--output-format', 'stream-json', '--verbose', ...(many ? ['--input-format', 'stream-json'] : []),
-      '--max-turns', String(c.maxTurns), '--allowed-tools', c.tools.join(',')
-    ], { cwd, input, encoding: 'utf8', timeout: 300000 * prompts.length, env: { ...process.env, HOME: home } });
+    res = many
+      ? spawnSync(process.execPath, [__filename, '--drive', JSON.stringify(prompts), ...claudeArgs], opts)
+      : spawnSync('claude', claudeArgs, { ...opts, input: c.prompt });
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -190,7 +223,7 @@ function main() {
     return;
   }
   prepareHome(o.home, o.claudeMd);
-  const report = { home: o.home, forbid: o.forbid, projectSettings: o.projectSettings || null, claudeMd: o.claudeMd || null, startedAt: new Date().toISOString(), plugins: null, cost: 0, partial: false, cases: [] };
+  const report = { home: o.home, forbid: o.forbid, projectSettings: o.projectSettings || null, standard: o.standard, claudeMd: o.claudeMd || null, startedAt: new Date().toISOString(), plugins: null, cost: 0, partial: false, cases: [] };
   for (const c of cases) {
     const row = { name: c.name, prompt: c.prompt, passed: 0, runs: [] };
     for (let i = 0; i < o.runs; i++) {
@@ -226,5 +259,8 @@ function main() {
   process.exitCode = enough && !report.partial ? 0 : 1;
 }
 
-if (require.main === module) main();
+if (require.main === module) {
+  if (process.argv[2] === '--drive') drive(JSON.parse(process.argv[3]), process.argv.slice(4));
+  else main();
+}
 module.exports = { args, readCase, grade, parseStream, ledBy, prepareCwd, prepareHome, CLAUDE_MD_MARKER, COST_PER_RUN_USD };
