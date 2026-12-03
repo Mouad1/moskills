@@ -49,7 +49,9 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
     for (const f of ['lib/claude-settings.js', 'lib/claude-settings.py', 'docs/evolvebook.md',
       'docs/diagrams/evolvebook-anatomy.mmd', 'docs/diagrams/evolvebook-anatomy.svg',
       'docs/diagrams/evolvebook-anatomy.png', 'docs/architecture.md', 'docs/architecture.canvas',
-      'templates/claude/skills/evolvebook/scripts/evolvebook.sh'])
+      'docs/hosts.md',
+      'templates/claude/skills/evolvebook/scripts/evolvebook.sh',
+      'templates/opencode/commands/tdd.md', 'templates/opencode/plugins/moskills/index.js'])
       assert.ok(pkg.files.includes(f), f);
   });
   const prefix = path.join(scratch, 'global prefix');
@@ -58,7 +60,9 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
   const cli = path.join(prefix, 'bin', 'moskills');
   const call = (args, cwd = root) => run(cli, args, cwd);
   await t.test('help and version are short and usable', () => {
-    assert.match(ok(call(['--help'])), /init/);
+    const help = ok(call(['--help']));
+    assert.match(help, /init/);
+    assert.match(help, /opencode/i);
     assert.equal(ok(call(['--version'])).trim(), fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim());
   });
   await t.test('every advertised command reaches the shell CLI', () => {
@@ -112,6 +116,23 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
     assert.ok(out.trim().split('\n').length <= 4, out);
     assertSetup(p);
     ok(call(['doctor'], p));
+  });
+  await t.test('packed OpenCode V2 opt-in installs native commands and plugin', () => {
+    const o = project('opencode project');
+    const out = ok(call(['init', '--opencode'], o));
+    assert.ok(out.trim().split('\n').length <= 4, out);
+    const manifest = JSON.parse(fs.readFileSync(path.join(o, '.moskills.json')));
+    assert.equal(manifest.agents, true);
+    assert.equal(manifest.opencode, true);
+    for (const f of ['.agents/skills/diagnose/SKILL.md', '.opencode/commands/tdd.md',
+      '.opencode/plugins/moskills/index.js', 'AGENTS.md'])
+      assert.ok(fs.statSync(path.join(o, f)).isFile(), f);
+    const command = fs.readFileSync(path.join(o, '.opencode/commands/tdd.md'), 'utf8');
+    assert.match(command, /^---\ndescription:/);
+    assert.match(command, /\$ARGUMENTS/);
+    fs.rmSync(path.join(o, '.opencode/plugins/moskills'), { recursive: true });
+    ok(call(['sync'], o));
+    assert.ok(fs.statSync(path.join(o, '.opencode/plugins/moskills/index.js')).isFile());
   });
   await t.test('packed preview documented commands launch and stop with a POSIX caller', async () => {
     const skill = fs.readFileSync(path.join(p, '.claude/skills/preview/SKILL.md'), 'utf8');

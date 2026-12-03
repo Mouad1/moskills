@@ -21,6 +21,12 @@ If the project is also used with Antigravity, Codex or another agent that reads 
 sh "${CLAUDE_PLUGIN_ROOT}/moskills" init --target . --agents
 ```
 
+If the project uses OpenCode V2, add `--opencode` instead. It implies `--agents` and also writes native `.opencode/commands/`, an auto-discovered soft-gate plugin in `.opencode/plugins/moskills/`, and the `AGENTS.md` block:
+
+```bash
+sh "${CLAUDE_PLUGIN_ROOT}/moskills" init --target . --opencode
+```
+
 Then:
 
 1. Show the user the command output (what was installed, what was kept).

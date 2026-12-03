@@ -19,7 +19,7 @@ for (let i = 0; i < input.length; i++) {
 }
 const help = `moskills — structured agent work, short answers.
 
-  moskills init     Set up this project for Claude Code, Codex and compatible agents.
+  moskills init     Set up this project for Claude Code, Codex, OpenCode and compatible agents.
   moskills doctor   Check installed files and project readiness.
   moskills sync     Update project setup; preserve personal edits.
   moskills version  Show installed version.
@@ -36,6 +36,9 @@ const help = `moskills — structured agent work, short answers.
   moskills plugin-autoupdate [--check]  Configure or inspect Claude plugin updates.
 
 Options: --target <path>, --with-hooks, --force, --verbose.
+         --agents adds .agents/skills; --opencode adds native OpenCode V2
+         commands and a soft-gate plugin (implies --agents).
+         --no-opencode-plugin keeps the commands but skips that plugin.
 After setup, open your agent in this project and ask normally: "Fix this bug."
 Update CLI: npm install -g moskills@latest. Remove CLI: npm uninstall -g moskills.
 `;

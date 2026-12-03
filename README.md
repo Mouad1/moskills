@@ -10,7 +10,7 @@ Rules, skills and hooks that make an AI coding agent agree on the work, prove ea
 - Each step has a gate: a check, a screenshot or your approval.
 - A changed file makes the proof stale, and moskills refuses the commit.
 
-It works in Claude Code as a plugin, and in Codex, Antigravity and other agents through the CLI.
+It works as a Claude Code plugin. OpenCode V2 gets native commands and a plugin. Codex, Antigravity and other agents use the CLI.
 
 ![How a task moves through moskills, and what starts each skill](docs/diagrams/moskills-flow.png)
 
@@ -24,6 +24,13 @@ It works in Claude Code as a plugin, and in Codex, Antigravity and other agents 
 /moskills-init
 ```
 
+**OpenCode V2**, in a terminal:
+
+```sh
+npm install -g moskills
+cd your-project && moskills init --opencode
+```
+
 **Other agents**, in a terminal:
 
 ```sh
@@ -31,7 +38,13 @@ npm install -g moskills
 cd your-project && moskills init --agents
 ```
 
-Run `init` once per project. Then ask the agent: "Build this feature" or "Fix this bug". Updates, uninstall and the file list are in the [install guide](docs/install.md).
+`--opencode` implies `--agents`. It writes native `.opencode/commands/`, an
+auto-discovered soft-gate plugin in `.opencode/plugins/moskills/`, project skills
+in `.agents/skills/`, and the managed `AGENTS.md` block. It does not edit
+`opencode.json(c)` and does not copy a second set of skills. Start a new
+OpenCode session after `init` or `sync` so it loads the new commands and plugin.
+
+Run `init` once per project. Then ask the agent: "Build this feature" or "Fix this bug". Updates, uninstall and the file list are in the [install guide](docs/install.md); host details are in [hosts](docs/hosts.md).
 
 ## What starts each skill
 
@@ -153,15 +166,16 @@ moskills ste-lint --glossary docs/glossary.md docs/*.md
 
 - **Rules** in `.claude/standard/`, imported by `CLAUDE.md`. `moskills sync` upgrades them.
 - **Skills and commands** in `.claude/skills/` and `.claude/commands/`.
+- **OpenCode V2** with `--opencode`: commands in `.opencode/commands/`, a soft-gate plugin in `.opencode/plugins/moskills/`, skills in `.agents/skills/`, and the `AGENTS.md` block.
 - **Your files**, created once and never overwritten: `docs/prd.md`, `docs/rules.md`, `.claude/STATE.md` and `tasks/`.
-- **Guards**: a Git pre-commit hook and the Claude Code hooks above.
+- **Guards**: a Git pre-commit hook, the Claude Code hooks above, and the OpenCode plugin when enabled.
 
 `moskills doctor` reports drift. `moskills status` prints the goal, the finished work, the blockers and the next step.
 
 ## More docs
 
 - [Quick start](docs/quick-start.md), [command reference](docs/command-reference.md), [install guide](docs/install.md)
-- [Architecture](docs/architecture.md), [diagrams](docs/diagrams/README.md), [STE80 writing rules](docs/ste80.md)
+- [Architecture](docs/architecture.md), [agent hosts](docs/hosts.md), [diagrams](docs/diagrams/README.md), [STE80 writing rules](docs/ste80.md)
 - [Trigger evals](docs/evals.md), [changelog](CHANGELOG.md), [roadmap](docs/roadmap.md)
 
 Do not push directly to the default branch. Push a branch and open a pull request. Run `npm test` before you do.

@@ -616,6 +616,96 @@ test_doctor_flags_missing_agents_block() {
   pass 'doctor flags missing AGENTS.md block'
 }
 
+test_opencode_commands_match_skills() {
+  for f in "$ROOT_DIR"/templates/opencode/commands/*.md; do
+    name=$(basename "$f" .md)
+    assert_contains "$f" '---'
+    assert_contains "$f" 'description:'
+    assert_contains "$f" "\`$name\` skill"
+    assert_contains "$f" '$ARGUMENTS'
+  done
+  open_count=$(ls "$ROOT_DIR"/templates/opencode/commands/*.md | wc -l | tr -d ' ')
+  claude_count=$(ls "$ROOT_DIR"/templates/claude/commands/*.md | wc -l | tr -d ' ')
+  [ "$open_count" = "$claude_count" ] || fail "OpenCode has $open_count commands, Claude has $claude_count"
+  pass 'OpenCode commands have frontmatter, arguments and a matching skill'
+}
+
+test_init_opencode_installs_native_assets() {
+  project=$(make_project init-opencode)
+  run_moskills init --target "$project" --opencode >/dev/null
+  assert_file "$project/.agents/skills/tdd/SKILL.md"
+  assert_file "$project/.opencode/commands/tdd.md"
+  assert_file "$project/.opencode/plugins/moskills/index.js"
+  assert_contains "$project/.opencode/commands/tdd.md" 'description:'
+  assert_contains "$project/.opencode/commands/tdd.md" '$ARGUMENTS'
+  assert_contains "$project/.opencode/plugins/moskills/index.js" 'ctx.permission.hook("evaluate"'
+  assert_contains "$project/AGENTS.md" 'OpenCode V2 commands live in .opencode/commands/'
+  assert_contains "$project/.moskills.json" '"agents": true'
+  assert_contains "$project/.moskills.json" '"opencode": true'
+  pass 'init --opencode installs commands, plugin and agent skills'
+}
+
+test_init_opencode_can_skip_plugin() {
+  project=$(make_project init-opencode-noplugin)
+  run_moskills init --target "$project" --opencode --no-opencode-plugin >/dev/null
+  assert_file "$project/.opencode/commands/tdd.md"
+  assert_not_exists "$project/.opencode/plugins/moskills/index.js"
+  assert_contains "$project/.moskills.json" '"opencode": true'
+  pass 'init --opencode --no-opencode-plugin skips only the plugin'
+}
+
+test_sync_maintains_opencode_assets() {
+  project=$(make_project sync-opencode)
+  run_moskills init --target "$project" --opencode >/dev/null
+  rm -rf "$project/.opencode/commands/tdd.md" "$project/.opencode/plugins/moskills"
+  run_moskills sync --target "$project" >/dev/null
+  assert_file "$project/.opencode/commands/tdd.md"
+  assert_file "$project/.opencode/plugins/moskills/index.js"
+  assert_contains "$project/.moskills.json" '"opencode": true'
+  pass 'sync maintains OpenCode assets from the manifest'
+}
+
+test_repeat_init_preserves_opencode_opt_in() {
+  project=$(make_project repeat-init-opencode)
+  run_moskills init --opencode --target "$project" >/dev/null
+  rm -rf "$project/.opencode/commands/tdd.md" "$project/.opencode/plugins/moskills"
+  run_moskills init --target "$project" >/dev/null
+  assert_contains "$project/.moskills.json" '"opencode": true'
+  assert_file "$project/.opencode/commands/tdd.md"
+  assert_file "$project/.opencode/plugins/moskills/index.js"
+  pass 'repeat init preserves the OpenCode opt-in'
+}
+
+test_doctor_detects_opencode_drift() {
+  project=$(make_project doctor-opencode-drift)
+  run_moskills init --opencode --target "$project" >/dev/null
+  rm "$project/.opencode/commands/tdd.md"
+  out="$TMP_ROOT/doctor-opencode-drift.txt"
+  run_moskills doctor --target "$project" >"$out" && fail 'doctor must fail on a missing OpenCode command'
+  assert_contains "$out" 'missing managed file: .opencode/commands/tdd.md'
+  pass 'doctor detects missing OpenCode assets'
+}
+
+test_doctor_reports_opencode_soft_lock() {
+  project=$(make_project doctor-opencode)
+  run_moskills init --target "$project" --opencode >/dev/null
+  out="$TMP_ROOT/doctor-opencode.txt"
+  run_moskills doctor --target "$project" >"$out" || true
+  assert_contains "$out" 'lock commit-proof: soft (OpenCode permission hook only;'
+  assert_contains "$out" 'lock visual-flag: soft (OpenCode edit hook;'
+  pass 'doctor names the OpenCode soft gates'
+}
+
+test_link_detects_opencode_config() {
+  h=$(make_home opcode)
+  mkdir -p "$h/.config/opencode"
+  HOME=$h run_moskills link >/dev/null
+  [ -L "$h/.config/opencode/skills/tdd" ] || fail 'expected opencode tdd symlink'
+  HOME=$h run_moskills unlink >/dev/null
+  assert_not_exists "$h/.config/opencode/skills/tdd"
+  pass 'link and unlink handle the OpenCode skills folder'
+}
+
 test_self_update_refuses_outside_git_checkout() {
   copy="$TMP_ROOT/nogit-install"; mkdir -p "$copy"
   cp -R "$ROOT_DIR/moskills" "$ROOT_DIR/VERSION" "$ROOT_DIR/templates" "$copy/"
@@ -775,6 +865,10 @@ test_documentation_exists() {
   assert_file "$ROOT_DIR/CHANGELOG.md"
   assert_file "$ROOT_DIR/LICENSE"
   assert_file "$ROOT_DIR/docs/lifecycle.md"
+  assert_file "$ROOT_DIR/docs/hosts.md"
+  assert_contains "$ROOT_DIR/docs/hosts.md" 'OpenCode V2'
+  assert_contains "$ROOT_DIR/docs/install.md" 'moskills init --opencode'
+  assert_contains "$ROOT_DIR/docs/command-reference.md" '--no-opencode-plugin'
   assert_file "$ROOT_DIR/docs/command-reference.md"
   assert_file "$ROOT_DIR/docs/pain-points.md"
   assert_file "$ROOT_DIR/docs/examples/node-project.md"
@@ -1542,6 +1636,14 @@ test_init_agents_installs_project_skills_and_agents_md
 test_init_without_agents_skips_agent_files
 test_sync_maintains_agent_files
 test_doctor_flags_missing_agents_block
+test_opencode_commands_match_skills
+test_init_opencode_installs_native_assets
+test_init_opencode_can_skip_plugin
+test_sync_maintains_opencode_assets
+test_repeat_init_preserves_opencode_opt_in
+test_doctor_detects_opencode_drift
+test_doctor_reports_opencode_soft_lock
+test_link_detects_opencode_config
 test_self_update_refuses_outside_git_checkout
 test_schedule_update_writes_launch_agent
 test_install_script_installs_standalone_copy
