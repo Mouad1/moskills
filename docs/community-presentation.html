@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The AI Agent Skill Monetization Blueprint</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card-bg: #161b22;
+      --border: #30363d;
+      --text: #f0f6fc;
+      --text-muted: #8b949e;
+      --primary: #58a6ff;
+      --accent: #2ea043;
+      --warning: #d29922;
+      --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      padding: 16px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      background: rgba(22, 27, 34, 0.8);
+      backdrop-filter: blur(10px);
+    }
+    header .brand {
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    header .slide-counter {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px;
+      position: relative;
+    }
+    .slide {
+      display: none;
+      width: 100%;
+      max-width: 960px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 48px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+      animation: fadeIn 0.25s ease-out;
+    }
+    .slide.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    h1 { font-size: 2.4rem; color: #fff; margin-bottom: 12px; line-height: 1.2; }
+    h2 { font-size: 1.8rem; color: var(--primary); margin-bottom: 16px; font-weight: 600; }
+    h3 { font-size: 1.2rem; color: var(--purple); margin-bottom: 24px; font-weight: 400; }
+    p { font-size: 1.15rem; line-height: 1.6; color: var(--text); margin-bottom: 20px; }
+    ul { list-style: none; margin-bottom: 24px; }
+    li {
+      font-size: 1.1rem;
+      line-height: 1.6;
+      margin-bottom: 14px;
+      padding-left: 28px;
+      position: relative;
+    }
+    li::before {
+      content: "▹";
+      position: absolute;
+      left: 0;
+      color: var(--primary);
+      font-weight: bold;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin: 20px 0;
+    }
+    .card {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+    }
+    .card h4 {
+      color: var(--primary);
+      margin-bottom: 8px;
+      font-size: 1.1rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: rgba(88, 166, 255, 0.15);
+      color: var(--primary);
+      margin-bottom: 12px;
+    }
+    .speaker-note {
+      margin-top: 24px;
+      padding: 16px;
+      background: rgba(46, 160, 67, 0.1);
+      border-left: 4px solid var(--accent);
+      border-radius: 4px;
+      font-size: 0.95rem;
+      color: #7ee787;
+    }
+    footer {
+      padding: 16px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--border);
+      background: var(--card-bg);
+    }
+    .nav-buttons {
+      display: flex;
+      gap: 12px;
+    }
+    button {
+      background: #21262d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 18px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+    button:hover:not(:disabled) {
+      background: #30363d;
+      border-color: #8b949e;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: #238636;
+      border-color: rgba(240,246,252,0.1);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: #2ea043;
+    }
+    .key-tip {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>⚡ moskills</span> | The AI Agent Skill Monetization Blueprint
+    </div>
+    <div class="slide-counter" id="slideNum">Slide 1 of 8</div>
+  </header>
+
+  <main>
+    <!-- Slide 1 -->
+    <div class="slide active">
+      <div class="badge">COMMUNITY MASTERCLASS</div>
+      <h1>The AI Agent Skill Blueprint</h1>
+      <h3>Building, Testing, and Monetizing Custom Agent Skills for Claude, Codex & Gemini</h3>
+      <p>Transform raw, fragile chat prompts into deterministic, production-grade agent skills that command high consulting retainers and sell as recurring digital products.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h4>Old World: Prompting</h4>
+          <p style="font-size:0.95rem; color:var(--text-muted); margin:0;">Chat window, manual copy-paste, hallucinated outputs, zero enterprise IP.</p>
+        </div>
+        <div class="card">
+          <h4>New World: Agent Skills</h4>
+          <p style="font-size:0.95rem; color:var(--text-muted); margin:0;">Version-controlled, TDD-verified, multi-agent symlinks, high-margin asset.</p>
+        </div>
+      </div>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Introduce the fundamental shift from simple conversational prompting to autonomous coding agent workflows.
+      </div>
+    </div>
+
+    <!-- Slide 2 -->
+    <div class="slide">
+      <div class="badge">THE PROBLEM</div>
+      <h2>Why Coding Agents Cheat & Fail</h2>
+      <ul>
+        <li><strong>Instruction Drift:</strong> By step 4 of a complex task, models forget early constraints.</li>
+        <li><strong>Agent Laziness:</strong> LLMs naturally pick the path of least resistance (skipping test execution, assuming paths exist).</li>
+        <li><strong>Context Window Waste:</strong> Conversational fluff consumes precious reasoning tokens.</li>
+        <li><strong>No Defense Guardrails:</strong> When code fails, agents apologize and loop infinitely instead of halting.</li>
+      </ul>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Emphasize that agent failures aren't due to model stupidity; they stem from lack of structured harnesses.
+      </div>
+    </div>
+
+    <!-- Slide 3 -->
+    <div class="slide">
+      <div class="badge">SKILL ARCHITECTURE</div>
+      <h2>The 7 Pillars of a Production Skill</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h4>1. Frontmatter Routing</h4>
+          <p style="font-size:0.9rem; margin:0; color:var(--text-muted);">Third-person trigger rules under 1024 chars.</p>
+        </div>
+        <div class="card">
+          <h4>2. Single Primary Goal</h4>
+          <p style="font-size:0.9rem; margin:0; color:var(--text-muted);">One unambiguous mission for tiebreakers.</p>
+        </div>
+        <div class="card">
+          <h4>3. Rationalization Table</h4>
+          <p style="font-size:0.9rem; margin:0; color:var(--text-muted);">Counters for common shortcuts & excuses.</p>
+        </div>
+        <div class="card">
+          <h4>4. Degrees of Freedom</h4>
+          <p style="font-size:0.9rem; margin:0; color:var(--text-muted);">Explicit split between strict and creative steps.</p>
+        </div>
+      </div>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Point out how the Rationalization Table acts as a digital firewall against agent shortcuts.
+      </div>
+    </div>
+
+    <!-- Slide 4 -->
+    <div class="slide">
+      <div class="badge">METHODOLOGY</div>
+      <h2>The TDD Lifecycle for Skills</h2>
+      <ul>
+        <li><strong>1. RED (Baseline Failure):</strong> Run the task unguided. Record every shortcut, dropped constraint, or hallucinated assertion.</li>
+        <li><strong>2. GREEN (Minimal Spec):</strong> Author concise <code>SKILL.md</code> directing the exact operational steps.</li>
+        <li><strong>3. REFACTOR (Hardening):</strong> Add explicit Degrees of Freedom and plug observed excuses into the Rationalization Table.</li>
+        <li><strong>4. VERIFY (Automation):</strong> Execute <code>npm test</code> and trigger eval tests to confirm zero regressions.</li>
+      </ul>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Treat documentation as code. Never publish a skill that hasn't proven itself against a real failure case.
+      </div>
+    </div>
+
+    <!-- Slide 5 -->
+    <div class="slide">
+      <div class="badge">CROSS-PROVIDER STANDARDS</div>
+      <h2>Engineering for Claude, OpenAI & Gemini</h2>
+      <ul>
+        <li><strong>Anthropic Claude:</strong> Context economy ("concise is key"), XML boundary delimiters (<code>&lt;rules&gt;</code>), and explicit degrees of freedom.</li>
+        <li><strong>OpenAI:</strong> Positive framing (state what TO do), schema validation, and boundary contracts for reasoning models (o1/o3).</li>
+        <li><strong>Google Gemini:</strong> PTCF framework (Persona, Task, Context, Format), context grounding first, instructions last.</li>
+      </ul>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Explaining these nuances demonstrates deep engineering competence to clients and students.
+      </div>
+    </div>
+
+    <!-- Slide 6 -->
+    <div class="slide">
+      <div class="badge">BUSINESS MODEL</div>
+      <h2>The 4 Monetization Engines</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h4>1. Niche Skill Packs ($47–$197)</h4>
+          <p style="font-size:0.9rem; color:var(--text-muted); margin:0;">Plug-and-play kits for Full-Stack, SEO, or Video Creators.</p>
+        </div>
+        <div class="card">
+          <h4>2. B2B Workflows ($3k–$10k)</h4>
+          <p style="font-size:0.9rem; color:var(--text-muted); margin:0;">Enterprise pre-commit guardrails and team harnesses.</p>
+        </div>
+        <div class="card">
+          <h4>3. Community Drops ($49/mo)</h4>
+          <p style="font-size:0.9rem; color:var(--text-muted); margin:0;">Weekly audited skill drops and live teardowns.</p>
+        </div>
+        <div class="card">
+          <h4>4. YouTube / Content Funnel</h4>
+          <p style="font-size:0.9rem; color:var(--text-muted); margin:0;">High-converting before/after agent demo videos.</p>
+        </div>
+      </div>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Detail how combining digital products with high-ticket consulting provides both cashflow and recurring MRR.
+      </div>
+    </div>
+
+    <!-- Slide 7 -->
+    <div class="slide">
+      <div class="badge">EXECUTION PLAN</div>
+      <h2>Your 5-Day Launch Playbook</h2>
+      <ul>
+        <li><strong>Day 1:</strong> Identify one manual bottleneck in your development or content workflow.</li>
+        <li><strong>Day 2:</strong> Capture the unguided agent failure and draft the minimal <code>SKILL.md</code>.</li>
+        <li><strong>Day 3:</strong> Harden the skill with the Rationalization Table and verify using <code>moskills link</code>.</li>
+        <li><strong>Day 4:</strong> Record a 5-minute side-by-side terminal demo video.</li>
+        <li><strong>Day 5:</strong> Launch the skill pack to your community, newsletter, and social channels!</li>
+      </ul>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Give your community a tangible, bite-sized roadmap they can execute within one week.
+      </div>
+    </div>
+
+    <!-- Slide 8 -->
+    <div class="slide">
+      <div class="badge">TAKE ACTION</div>
+      <h1>Join the Community & Build</h1>
+      <p>All templates, source code, and full markdown blueprints are ready in the vault.</p>
+      <ul>
+        <li><strong>Repository:</strong> <code>Mouad1/moskills</code></li>
+        <li><strong>Documentation:</strong> <code>docs/community-monetized-guide.md</code></li>
+        <li><strong>Creator:</strong> Mouad Belghiti (<a href="https://belghitis.com" style="color:var(--primary);">belghitis.com</a> · @mouad.crafter)</li>
+      </ul>
+      <div class="speaker-note">
+        <strong>Host Note:</strong> Open the session for questions and provide links to your community portal.
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="key-tip">Tip: Use ◄ and ► Arrow Keys to navigate slides</div>
+    <div class="nav-buttons">
+      <button id="prevBtn" onclick="prevSlide()" disabled>Previous</button>
+      <button id="nextBtn" class="btn-primary" onclick="nextSlide()">Next</button>
+    </div>
+  </footer>
+
+  <script>
+    let currentSlide = 0;
+    const slides = document.querySelectorAll('.slide');
+    const slideNum = document.getElementById('slideNum');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+
+    function updateSlides() {
+      slides.forEach((s, idx) => {
+        s.classList.toggle('active', idx === currentSlide);
+      });
+      slideNum.textContent = `Slide ${currentSlide + 1} of ${slides.length}`;
+      prevBtn.disabled = currentSlide === 0;
+      nextBtn.disabled = currentSlide === slides.length - 1;
+    }
+
+    function nextSlide() {
+      if (currentSlide < slides.length - 1) {
+        currentSlide++;
+        updateSlides();
+      }
+    }
+
+    function prevSlide() {
+      if (currentSlide > 0) {
+        currentSlide--;
+        updateSlides();
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') nextSlide();
+      if (e.key === 'ArrowLeft') prevSlide();
+    });
+  </script>
+</body>
+</html>
