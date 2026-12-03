@@ -24,20 +24,25 @@ Use installed skills when available. If a capability or tool is unavailable, per
 
 ## Stages and gates
 
-This standard controls the flow of non-trivial work, even when another skill pack is installed. A helper skill may do the work of a stage; the gate at the end of the stage belongs to this standard. These instructions come from the project's CLAUDE.md, so they take precedence over the rules a helper skill has for passing work on.
+This standard controls the flow of non-trivial work, also when another skill pack is installed. The moskills skill of a stage does the work of that stage, and the gate at the end of the stage belongs to this standard. These instructions come from the project's CLAUDE.md. They take precedence over the rules of another skill pack for choosing a skill and for passing work on.
 
-| Stage | Helper when installed | moskills skill | Gate before the next stage |
+The driver is the skill pack that does the work of the stages. The project sets it with `"driver"` in `.moskills.json`: `moskills` (the default), `superpowers` or `ask`. With no `"driver"` line, the driver is `moskills`. `moskills driver <value>` saves the driver.
+
+| Stage | moskills skill | Gate before the next stage | Helper, only when the driver is `superpowers` |
 | --- | --- | --- | --- |
-| Idea to spec | `superpowers:brainstorming` | `/preview` | Human: the user approves the spec, `docs/prd.md` changes and the new rules in `docs/rules.md` (now `accepted`). Record the spec path under Agreed scope in `tasks/todo.md`; checkpoint. |
-| Spec to plan | `superpowers:writing-plans` | `/modular-build` or the plan in `tasks/todo.md` | Human: the user approves the plan. Record its path; start the run with `run-state init --rules <ids>` using the plan's tasks, and link each task to the rule IDs it proves. |
-| Build a task | `superpowers:test-driven-development` | `/tdd` | Behavior: the task's check passes through `run-state wrap`. Then propose a commit for that task. |
-| UI change | the same build helper | `/tdd`, `/preview` for states to look at | Visual: a screenshot or browser check through `run-state wrap`, or the user looks at the states and says yes. |
-| Module or feature done | none | `/gatekeeper` | Human: the user approves the result, then `run-state accept`; `run-state done` must exit 0. |
-| Pause | none | `/handoff` | `.claude/STATE.md` holds Finished, Still not done, and the exact next step. |
+| Idea to spec | `/preview` | Human: the user approves the spec, `docs/prd.md` changes and the new rules in `docs/rules.md` (now `accepted`). Record the spec path under Agreed scope in `tasks/todo.md`; checkpoint. | `superpowers:brainstorming` |
+| Spec to plan | `/modular-build` or the plan in `tasks/todo.md` | Human: the user approves the plan. Record its path; start the run with `run-state init --rules <ids>` using the plan's tasks, and link each task to the rule IDs it proves. | `superpowers:writing-plans` |
+| Build a task | `/tdd` | Behavior: the task's check passes through `run-state wrap`. Then propose a commit for that task. | `superpowers:test-driven-development` |
+| UI change | `/tdd`, `/preview` for states to look at | Visual: a screenshot or browser check through `run-state wrap`, or the user looks at the states and says yes. | the same build helper |
+| Module or feature done | `/gatekeeper` | Human: the user approves the result, then `run-state accept`; `run-state done` must exit 0. | none |
+| Pause | `/handoff` | `.claude/STATE.md` holds Finished, Still not done, and the exact next step. | none |
 
-- When a helper skill finishes or hands off to another skill, return to this table before invoking anything else. Run the gate, then pick the next stage's helper or moskills skill.
-- Use a helper only for its own stage. A helper can keep its progress ledger, for example `.superpowers/sdd/`. The ledger never replaces `.claude/STATE.md` and `tasks/todo.md`. Mirror each milestone there: spec approved, plan approved, task proven, before a long wait, and at session end.
-- Without a helper, use the moskills skill for the stage. The gates are the same either way.
+- When the driver is `moskills`, use the moskills skill for each stage. Do not invoke a skill of another pack for a stage, unless the user names that skill in the request.
+- When the driver is `superpowers`, the helper does the work of its stage and no other stage. When a helper skill finishes or hands off to another skill, return to this table before invoking anything else. Run the gate, then pick the next stage's skill.
+- A helper can keep its progress ledger, for example `.superpowers/sdd/`. The ledger never replaces `.claude/STATE.md` and `tasks/todo.md`. Mirror each milestone there: spec approved, plan approved, task proven, before a long wait, and at session end.
+- When the driver is `ask`, ask the user at the start of each stage which pack does that stage. Then follow the bullet for that pack.
+- When the session start says that no driver is saved, ask the user once which pack does the work. Save the answer with `moskills driver <value>`. Do not ask again in this project.
+- The gates are the same with each driver.
 
 ### Product reference and rules
 
@@ -50,7 +55,7 @@ This standard controls the flow of non-trivial work, even when another skill pac
 
 ```mermaid
 flowchart LR
-  Idea --> |helper or /preview| Spec
+  Idea --> |/preview| Spec
   Spec --> |Human gate| Plan
   Plan --> |Human gate, run-state init| Build[Build a task]
   Build --> |Behavior gate, propose commit| Next{More tasks?}
@@ -120,6 +125,20 @@ Apply STE80 to skill steps, this standard, and documents for a reader: reports, 
 - Add text with the conclusion to each diagram or page. Do not go up for a short answer or a plain question.
 - The diagram rule in Rules still applies to every documentation artifact.
 
+## Security
+
+These rules apply to all code that you write or change, in every language and framework.
+
+- Never put a secret in source code, a client bundle, a URL, a command argument, a log or a chat. Read it from an environment variable.
+- Keep production, test and sandbox secrets apart. Give each key the smallest permissions that it needs.
+- Check identity and ownership on the server at every entry point. Deny access by default.
+- Take the user ID from the session. Never take it from the request body or the URL.
+- Validate untrusted input on the server, where it enters the system. A check in the client does not count.
+- Never build SQL, shell commands or HTML from joined strings. Use parameters and escaping. Never `eval` untrusted data.
+- Show a generic error to the user. Write the details to the server log, without secrets or personal data.
+- When code adds an entry point or data that a user owns, write the abuse-case tests of `/tdd`.
+- The Git pre-commit hook refuses a commit that adds a secret. When you find a secret that you already pushed, rotate the key first.
+
 ## Rules
 
 - Keep changes small, modular, and within the authorized scope.
@@ -127,9 +146,10 @@ Apply STE80 to skill steps, this standard, and documents for a reader: reports, 
 - Never commit, push, or merge without user validation. Use atomic commits when authorized; do not push directly to the default branch.
 - Ask before installing dependencies. Show a migration plan before changing database schemas; keep schema implementations internal and export only types and connection factories.
 - Record durable state and evidence in `.claude/STATE.md`; track **Finished** and **Still not done** in `tasks/todo.md`.
+- Add each change that matters to users under `## Unreleased` in `CHANGELOG.md`: Added, Changed or Fixed. Give an important change a Highlights entry (what it does, why it lasts, cost). The release page is built from it.
 - Before you write a release version in a plan, read the published version and the remote tags. Write them in the plan. In a repository with a `VERSION` file, `moskills version-check` shows them.
 - Never claim a check passed without observed evidence. When a run exists, its recorded proof decides task and gate status; these files guide everything else.
-- Use shared project terms when available. Secrets come from environment variables; follow project environment-file rules and never put tokens in URLs. Pass large payloads via stdin rather than argv.
+- Use shared project terms when available. Pass large payloads via stdin rather than argv.
 - Diagrams are required in every documentation artifact you create or update. Include at least one meaningful diagram, and prefer Mermaid for Markdown and Obsidian. Explain its labels in text. Keep it aligned with the documented workflow, structure, dependencies, or decisions.
 
 - Evolvebooks: read and write only inside the evolvebooks home and project `.evolvebooks/`. When the home is inside a vault, the rest of the vault is off-limits.

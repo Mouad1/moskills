@@ -41,6 +41,38 @@ test('helper skills hand control back to the stage table', () => {
   assert.match(stages, /Agreed scope/);
 });
 
+test('the moskills skill does each stage by default; a helper only when the driver setting says so', () => {
+  const stages = section(base, 'Stages and gates');
+  // the moskills skill comes first in the table, the helper last
+  assert.match(stages, /\| Stage \| moskills skill \| Gate before the next stage \| Helper, only when the driver is `superpowers` \|/);
+  assert.match(stages, /`"driver"` in `\.moskills\.json`/);
+  assert.match(stages, /`moskills` \(the default\)/);
+  assert.match(stages, /Do not invoke a skill of another pack for a stage/);
+  assert.match(stages, /unless the user names that skill/);
+  assert.doesNotMatch(stages, /Helper when installed/);
+  assert.doesNotMatch(stages, /helper or \/preview/);
+});
+
+test('the standard explains the ask value and the one question for a project with no saved driver', () => {
+  const stages = section(base, 'Stages and gates');
+  assert.match(stages, /`moskills` \(the default\), `superpowers` or `ask`/);
+  assert.match(stages, /When the driver is `ask`, ask the user at the start of each stage/);
+  assert.match(stages, /no driver is saved, ask the user once/);
+  assert.match(stages, /`moskills driver <value>`/);
+  assert.match(stages, /Do not ask again in this project/);
+});
+
+test('no moskills text hands a stage to another skill pack', () => {
+  const preview = fs.readFileSync(path.join(root, 'templates/claude/skills/preview/SKILL.md'), 'utf8');
+  const description = preview.match(/^description: (.*)$/m)[1];
+  assert.doesNotMatch(description, /let it finish/i);
+  assert.doesNotMatch(description, /another brainstorming skill/i);
+  const cli = fs.readFileSync(path.join(root, 'moskills'), 'utf8');
+  assert.doesNotMatch(cli, /even when another skill pack drives/);
+  // the reminder itself is still there
+  assert.match(cli, /record the agreed scope and plan there and checkpoint at each milestone/);
+});
+
 test('session protocol runs long commands in the background and commits on proof', () => {
   const during = section(protocol, 'During work');
   assert.match(during, /background/i);

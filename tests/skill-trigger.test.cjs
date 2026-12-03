@@ -103,6 +103,50 @@ test('evolvebook book template leads with what the book does', () => {
   assert.match(tpl, /^Primary goal: \{\{purpose\}\}$/m);
 });
 
+// The requests that went to a superpowers skill or to no skill in the before
+// table of docs/evals.md: an idea, "add a feature", "write the implementation
+// plan", "build it task by task", a bug, "wrap up this branch", a correction.
+// The description of the moskills skill for each one leads with the action
+// and names the request.
+const SK = (name) => `templates/claude/skills/${name}/SKILL.md`;
+
+test('preview leads with the action and names an idea and a feature request', () => {
+  assertTrigger(SK('preview'), ['has an idea', 'add a feature', 'not sure yet what']);
+  assert.match(description(SK('preview')), /^Turns an idea or a feature request into a written spec before any code/);
+  assert.ok(description(SK('preview')).length <= 500);
+});
+
+test('align-intent leads with the action', () => {
+  assertTrigger(SK('align-intent'), ['requirements, scope or success criteria are unclear', 'non-goals']);
+  assert.match(description(SK('align-intent')), /^Makes a request checkable before coding/);
+  assert.ok(description(SK('align-intent')).length <= 500);
+});
+
+test('modular-build names the implementation plan and a task-by-task build', () => {
+  assertTrigger(SK('modular-build'), ['asks for the implementation plan', 'task by task', 'part by part']);
+  assert.match(description(SK('modular-build')), /^Writes the implementation plan as an ordered list of modules and builds them one at a time/);
+  assert.ok(description(SK('modular-build')).length <= 500);
+});
+
+test('tdd leads with a verb and names a task-by-task build', () => {
+  assertTrigger(SK('tdd'), ['build it task by task', 'once a plan is approved', 'even if the user never mentions tests']);
+  assert.match(description(SK('tdd')), /^Builds code test-first \(red, green, refactor\)/);
+  assert.match(description(SK('tdd')), /Not for finding the cause of an unknown failure; use diagnose/);
+});
+
+test('diagnose names a thing that worked before and now throws', () => {
+  assertTrigger(SK('diagnose'), ['worked before now throws an error', 'tests that passed before are now red', 'regression after a change or deploy']);
+});
+
+test('gatekeeper names the request to wrap up or finish a branch', () => {
+  assertTrigger(SK('gatekeeper'), ['wrap up, close out or finish a branch', 'Is the module done?']);
+});
+
+test('learn names a correction that was given before', () => {
+  assertTrigger(SK('learn'), ['said before', 'twice already', 'never do X']);
+  assert.match(description(SK('learn')), /^Turns a correction into a rule/);
+});
+
 test('managed sections send done and resume phrases to the skills', () => {
   const base = fs.readFileSync(path.join(root, 'templates/managed/base.md'), 'utf8');
   const protocol = fs.readFileSync(path.join(root, 'templates/managed/session-protocol.md'), 'utf8');

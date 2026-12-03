@@ -532,3 +532,50 @@ test('init gitignores .moskills/runs and a fresh commit does not warn about chec
   assert.equal(commit.status, 0, commit.stdout + commit.stderr);
   assert.doesNotMatch(commit.stdout + commit.stderr, /no checkpoint/);
 });
+
+// One run, several commits: the proof was taken on the working tree, so a
+// changed file that is left out of this commit still matches it on disk.
+function twoFileRun(name) {
+  const dir = installed(name);
+  fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'module.exports = 2;\n');
+  sh(dir, 'git', ['add', 'a.js', 'b.js']);
+  const base = spawnSync('git', ['commit', '-qm', 'base'], { cwd: dir, env: { ...env, MOSKILLS_NO_COMMIT_GATE: '1' }, encoding: 'utf8' });
+  assert.equal(base.status, 0, base.stderr);
+  runState(dir, ['init', '--goal', 'g', '--scope', 'a.js,b.js', '--tasks', 'build']);
+  fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 10;\n');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'module.exports = 20;\n');
+  runState(dir, ['wrap', '--task', 'task-1', '--auto-complete', '--silent', '--', 'true']);
+  return dir;
+}
+
+test('a run with current proof can be committed as several commits', () => {
+  const dir = twoFileRun('subset');
+  assert.equal(gate(dir, 'git add a.js && git commit -m "part one"'), '');
+  sh(dir, 'git', ['add', 'a.js']);
+  const one = gitCommit(dir, ['-m', 'part one']);
+  assert.equal(one.status, 0, `a subset of the proven files was refused\n${one.stdout}${one.stderr}`);
+  sh(dir, 'git', ['add', 'b.js']);
+  const two = gitCommit(dir, ['-m', 'part two']);
+  assert.equal(two.status, 0, two.stdout + two.stderr);
+  assert.match(sh(dir, 'git', ['log', '--oneline']), /part two[\s\S]*part one/);
+});
+
+test('a subset commit is refused when a file left out no longer matches the proof', () => {
+  const dir = twoFileRun('subset-stale-left-out');
+  fs.writeFileSync(path.join(dir, 'b.js'), 'module.exports = 21; // after the check\n');
+  sh(dir, 'git', ['add', 'a.js']);
+  const r = gitCommit(dir, ['-m', 'part one']);
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stderr, /b\.js changed since its check passed/);
+});
+
+test('a subset commit is refused when the staged file is not the proven one', () => {
+  const dir = twoFileRun('subset-stale-staged');
+  fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 11; // after the check\n');
+  sh(dir, 'git', ['add', 'a.js']);
+  fs.writeFileSync(path.join(dir, 'a.js'), 'module.exports = 10;\n'); // proven bytes back on disk only
+  const r = gitCommit(dir, ['-m', 'part one']);
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stderr, /a\.js/);
+});

@@ -49,3 +49,4 @@
 | Date | Change | Why | Rules touched |
 | --- | --- | --- | --- |
 | 2026-11-05 | Created | PRD and rules register shipped in 0.9.0; moskills uses them on itself | MSK-001 to MSK-010 |
+| 2026-12-02 | The session-start hook adds one `Next step:` line for the saved state, when moskills does the stages next to an enabled superpowers; the evals measure which pack leads in a project with saved state and after a compaction | In an initialised project, superpowers ran every stage; see `docs/specs/2026-12-02-moskills-leads.md` | MSK-024 to MSK-028 (draft) |

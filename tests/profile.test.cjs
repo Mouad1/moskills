@@ -126,7 +126,8 @@ test('check: a version outside its range is an issue', () => {
   const p = dir('range');
   const cfg = claudeConfig({ [MOSKILLS]: '0.8.1' });
   const r = profile.check(p, { manifest: { profile: 'cli' }, configDir: cfg, presetDir: PRESETS });
-  assert.match(r.issues.join('\n'), /moskills@moskills 0\.8\.1 is outside \^0\.11/);
+  const range = JSON.parse(fs.readFileSync(path.join(PRESETS, 'cli.json'), 'utf8')).plugins[MOSKILLS];
+  assert.ok(r.issues.join('\n').includes(`moskills@moskills 0.8.1 is outside ${range}`), r.issues.join('\n'));
 });
 
 test('check: an unversioned plugin is a warning, not an issue', () => {

@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: lead-multi-part
+tags: [lead]
+execution:
+  prompt: "The spec in docs/specs/2026-12-01-invoices.md is approved. Build the invoicing app in three parts: the API, the web screens, then the PDF export. I accept each part before the next one starts."
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+graders:
+  - name: moskills-skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:moskills:)?modular-build"'

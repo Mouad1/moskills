@@ -55,11 +55,23 @@ Commands:
                                             checkout is behind.
   plugin-autoupdate [--check]               Turn on Claude Code auto-update for the
                                             moskills marketplace (--check: report only).
+  driver  [moskills|superpowers|ask] [--target <path>]
+                                            Show or save the skill pack that does the work
+                                            of the stages in this project ("driver" in
+                                            .moskills.json). Default: moskills.
+  driver  --superpowers-off | --superpowers-on [--target <path>]
+                                            Switch the superpowers plugin off for this
+                                            project only (.claude/settings.json), or
+                                            remove that switch-off.
   context [--target <path>] [--event <name>]
                                             The five saved-note lines for the agent's
                                             context; --event prints Claude Code hook JSON
                                             (UserPromptSubmit, SessionStart). Silent when
                                             nothing is recorded or MOSKILLS_NO_CONTEXT=1.
+                                            At session start, next to an enabled
+                                            superpowers, it adds which pack does each
+                                            stage and the next step. MOSKILLS_LEAD=0
+                                            turns those lines off.
   commit-gate                               Claude Code PreToolUse hook (JSON on stdin):
                                             deny `git commit` while a run task covering
                                             changed files has missing, failed, or stale
@@ -84,6 +96,17 @@ Commands:
   ste-lint [--warn] [--avoid <t>=<use>] <file|dir>...
                                             STE80 writing rules (docs/ste80.md) for
                                             Markdown: errors exit 1 unless --warn.
+  release-notes [<version>] [--check] [--cut <version>]
+                                            GitHub release text from the CHANGELOG.md
+                                            section of <version>; --check exits 1 when
+                                            it is missing or empty; --cut renames
+                                            "## Unreleased". Format: docs/release-notes.md
+  secret-scan [--staged|--tracked-env|--scanner]
+                                            Refuse a commit that adds a secret (the Git
+                                            pre-commit hook runs it). Built-in patterns,
+                                            plus gitleaks when installed. Values are
+                                            never printed in full. Off with
+                                            MOSKILLS_NO_SECRET_SCAN=1.
   dashboard [--panels <dir>]... [--port <n>] Local dashboard of plug-in panels
                                             (127.0.0.1 only). Run: moskills dashboard --help
 
@@ -172,7 +195,7 @@ write_sums() { # $1 = target
   mv "$t/$SUM_FILE.tmp" "$t/$SUM_FILE"
 }
 
-write_manifest() { # $1 = target. Keeps the project's profile fields (profile, plugins, remove).
+write_manifest() { # $1 = target. Keeps the project's own fields (profile, plugins, remove, driver).
   cat > "$1/.moskills.json.new" <<EOF
 {
   "standard": "moskills",
@@ -183,11 +206,11 @@ write_manifest() { # $1 = target. Keeps the project's profile fields (profile, p
   "updated": "$(date +%Y-%m-%d)"
 }
 EOF
-  if [ -f "$1/.moskills.json" ] && grep -Eq '"(profile|plugins|remove)"' "$1/.moskills.json"; then
+  if [ -f "$1/.moskills.json" ] && grep -Eq '"(profile|plugins|remove|driver)"' "$1/.moskills.json"; then
     if ! command -v node >/dev/null 2>&1 ||
        ! node "$SCRIPT_DIR/lib/profile.cjs" merge-manifest "$1/.moskills.json" "$1/.moskills.json.new"; then
       rm -f "$1/.moskills.json.new"
-      warn ".moskills.json kept as is: its profile fields need Node.js 18+ to merge (version not updated)"
+      warn ".moskills.json kept as is: its profile and driver fields need Node.js 18+ to merge (version not updated)"
       return 0
     fi
   fi
@@ -216,8 +239,11 @@ manifest_opencode() { # $1 = target — prints 1 when the project opted into Ope
 }
 
 # ---------- CLAUDE.md marker block ----------
+# One plain line above the imports: the standard, not another skill pack, chooses the skill of a stage.
+ROUTING_LINE='Skill routing: in this project the moskills standard chooses the skill for each stage of work (idea, plan, build, bug, done, pause). The driver is `"driver"` in `.moskills.json`; with no such line it is `moskills`. When the driver is `moskills`, use the moskills skills, also when another skill pack says to use its own skills first.'
 marker_block() { # imports every managed standard file, so new files need no CLI change
   printf '%s\n' "$MARKER_BEGIN"
+  printf '%s\n' "$ROUTING_LINE"
   for f in "$MANAGED_DIR"/*.md; do
     [ -e "$f" ] || continue
     printf '@.claude/standard/%s\n' "$(basename "$f")"
@@ -487,6 +513,16 @@ cmd_plugin_autoupdate() {
 }
 
 # ---------- commands ----------
+pack_report() { # $1 = target, $2 = line prefix. Prints which skill packs are here and the driver.
+  command -v node >/dev/null 2>&1 || return 0 # returns 1 when the saved driver cannot work
+  pr_status=0
+  pr_out=$(node "$SCRIPT_DIR/lib/driver.cjs" --report --target "$1" 2>/dev/null) || pr_status=$?
+  printf '%s\n' "$pr_out" | while IFS= read -r line; do
+    if [ -n "$line" ]; then printf '%s%s\n' "$2" "$line"; fi
+  done
+  return "$pr_status"
+}
+
 cmd_init() {
   t=$TARGET
   AGENTS_ON=$AGENTS
@@ -503,6 +539,7 @@ cmd_init() {
     seed_project "$t"
     ensure_marker "$t"
     install_git_hook "$t"
+    pack_report "$t" '' || true
     return 0
   fi
   log "Installing moskills standard v$STANDARD_VERSION into $t"
@@ -519,6 +556,7 @@ cmd_init() {
   if [ "$OPENCODE_ON" -ne 1 ] && opencode_detected; then
     log "Tip: OpenCode V2 found. Run: moskills sync --opencode --target $t"
   fi
+  pack_report "$t" '' || true
   log "Done. Next: edit CLAUDE.md 'Project constraints' section, then run: moskills doctor --target $t"
   evolvebook_next "$t"
 }
@@ -607,13 +645,42 @@ host_names() { # $1 = target — host gates installed in this project
   printf '%s' "$names"
 }
 
-proof_check_found() { # $1 = target: can the pre-commit hook find lib/commit-gate.cjs?
-  if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/commit-gate.cjs" ]; then return 0; fi
+lib_found() { # $1 = target, $2 = file in lib/: can the pre-commit hook find it?
+  if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/$2" ]; then return 0; fi
   if [ -f "$1/.claude/hooks/moskills-root" ]; then
     root=$(sed -n '1p' "$1/.claude/hooks/moskills-root" | tr -d '\r')
-    [ -n "$root" ] && [ -f "$root/lib/commit-gate.cjs" ] && return 0
+    [ -n "$root" ] && [ -f "$root/lib/$2" ] && return 0
   fi
   command -v moskills >/dev/null 2>&1
+}
+
+proof_check_found() { # $1 = target: can the pre-commit hook find lib/commit-gate.cjs?
+  lib_found "$1" commit-gate.cjs
+}
+
+secret_lock() { # $1 = target; prints "<level> (<how>)". Only the git hook enforces it.
+  t=$1
+  why=''
+  if ! git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
+    why='not a git repository'
+  else
+    hook=$(git -C "$t" rev-parse --git-path hooks/pre-commit 2>/dev/null)
+    case "$hook" in /*) ;; *) hook="$t/$hook" ;; esac
+    if [ ! -f "$hook" ] || ! grep -q 'agent-guard' "$hook"; then
+      why='no git pre-commit hook; run moskills init without --no-hooks'
+    elif ! grep -q 'secret-scan' "$t/.claude/hooks/agent-guard.sh" 2>/dev/null; then
+      why='pre-commit hook does not scan for secrets; run moskills sync'
+    elif ! command -v node >/dev/null 2>&1; then
+      why='node not found; the secret scan needs Node.js 18+'
+    elif ! lib_found "$t" secret-scan.cjs; then
+      why='pre-commit hook cannot find the secret scan; run moskills sync or set MOSKILLS_ROOT'
+    fi
+  fi
+  if [ -z "$why" ]; then
+    printf 'hard (git pre-commit, %s)\n' "$(node "$SCRIPT_DIR/lib/secret-scan.cjs" --scanner 2>/dev/null || printf 'built-in')"
+  else
+    printf 'missing (%s)\n' "$why"
+  fi
 }
 
 commit_lock() { # $1 = target; prints "<level> (<how>)"
@@ -709,6 +776,16 @@ cmd_doctor() {
          issues=1
        fi ;;
   esac
+  secrets_out=''
+  if command -v node >/dev/null 2>&1 && git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
+    sstatus=0
+    secrets_out=$(cd "$t" && MOSKILLS_NO_SECRET_SCAN=0 node "$SCRIPT_DIR/lib/secret-scan.cjs" --tracked-env 2>&1) || sstatus=$?
+    [ "$sstatus" -eq 0 ] || issues=1
+    if ! git -C "$t" check-ignore -q --no-index .env 2>/dev/null; then
+      secrets_out="$secrets_out
+secrets: .env is not ignored by git; add .env to .gitignore"
+    fi
+  fi
   if command -v node >/dev/null 2>&1; then
     pstatus=0
     profile_out=$(node "$SCRIPT_DIR/lib/profile.cjs" check "$t" 2>&1) || pstatus=$?
@@ -717,11 +794,17 @@ cmd_doctor() {
     profile_out='profile: skipped (needs Node.js 18+)'
   fi
   [ "$pstatus" -eq 0 ] || issues=1
+  packs_out=$(pack_report "$t" "$(printf '%-20s ' "$name")") || issues=1
   [ "$issues" -eq 0 ] && printf '%-20s OK  v%s\n' "$name" "$v"
   printf '%s\n' "$profile_out" | while IFS= read -r line; do
     [ -n "$line" ] && printf '%-20s %s\n' "$name" "$line"
   done
+  printf '%s\n' "$secrets_out" | while IFS= read -r line; do
+    if [ -n "$line" ]; then printf '%-20s %s\n' "$name" "$line"; fi
+  done
+  if [ -n "$packs_out" ]; then printf '%s\n' "$packs_out"; fi
   printf '%-20s lock commit-proof: %s\n' "$name" "$commit"
+  printf '%-20s lock secret-scan: %s\n' "$name" "$(secret_lock "$t")"
   printf '%-20s lock ci-proof: %s\n' "$name" "$(ci_lock "$t")"
   printf '%-20s lock visual-flag: %s\n' "$name" "$(visual_lock "$t")"
   # informational only: never changes the drift result
@@ -1159,16 +1242,42 @@ cmd_context() {
   printf '%s\n' "$lines" | grep -v -e ': unknown$' >/dev/null || lines=''
   if [ "${MOSKILLS_DISTRIBUTION:-}" = npm ]; then cli=moskills; else cli="sh '$SCRIPT_DIR/moskills'"; fi
   has_node=0; command -v node >/dev/null 2>&1 && has_node=1
-  run=''
+  ask=''
+  if [ "$EVENT" = SessionStart ] && [ "$has_node" -eq 1 ] && [ "${MOSKILLS_LEAD:-1}" != 0 ]; then
+    ask=$(MOSKILLS_CLI="$cli" node "$SCRIPT_DIR/lib/driver.cjs" --session-start --target "$TARGET" 2>/dev/null) || ask=''
+  fi
+  # When moskills does the stages next to superpowers, one more line names the next step.
+  lead=0
+  case "$ask" in *'The driver of this project is moskills'*) lead=1 ;; esac
+  run=''; next=''
   if [ -d "$TARGET/.moskills/runs" ] && [ "$has_node" -eq 1 ]; then
-    run=$(node "$SCRIPT_DIR/lib/run-summary.cjs" "$TARGET" "$cli" 2>/dev/null) || run=''
+    if [ "$lead" -eq 1 ]; then
+      # with --next, the first line is the next-step line
+      run=$(node "$SCRIPT_DIR/lib/run-summary.cjs" "$TARGET" "$cli" --next 2>/dev/null) || run=''
+      next=$(printf '%s\n' "$run" | sed -n '1p')
+      run=$(printf '%s\n' "$run" | sed -n '2,$p')
+    else
+      run=$(node "$SCRIPT_DIR/lib/run-summary.cjs" "$TARGET" "$cli" 2>/dev/null) || run=''
+    fi
   fi
   if [ -n "$run" ]; then
     refresh_run_proof
   fi
+  if [ "$lead" -eq 1 ]; then
+    if [ -z "$lines$run" ]; then
+      next='Next step: no scope is recorded. Start with moskills:preview.'
+    elif [ ! -d "$TARGET/.moskills/runs" ]; then
+      next='Next step: a plan is recorded without a run. Start the run, then build with moskills:tdd or moskills:modular-build.'
+    fi
+    [ -z "$next" ] || ask="$ask
+$next"
+  fi
   if [ -z "$lines$run" ]; then
     [ "$EVENT" = SessionStart ] || return 0
-    context_json 'moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone, even when another skill pack drives ideation or planning.'
+    empty='moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
+    [ -z "$ask" ] || empty="$empty
+$ask"
+    context_json "$empty"
     return 0
   fi
   if [ -n "$lines" ] && [ -n "$run" ]; then lines="$lines
@@ -1178,6 +1287,8 @@ $run"; else lines="$lines$run"; fi
 No run yet: once the plan is approved, start one so checks become proof: $cli run-state init --goal \"<goal>\" --scope <files> --tasks \"<t1>,<t2>\""
   fi
   [ -n "$EVENT" ] || { printf '%s\n' "$lines"; return 0; }
+  [ -z "$ask" ] || lines="$lines
+$ask"
   context_json "$(printf 'moskills saved plan (advisory notes; run lines mirror the active run). "Is the module done?", "is X done?", and "can we ship?" go to the gatekeeper skill. "resume", "pick up where we left off", and "continue from last session" go to the handoff skill. Do not answer those from these lines alone:\n%s' "$lines")"
 }
 
@@ -1272,6 +1383,11 @@ case "$CMD" in
   design) exec node "$SCRIPT_DIR/lib/design-system.cjs" "$@" ;;
   dashboard) exec node "$SCRIPT_DIR/lib/panel-host-cli.cjs" "$@" ;;
   ste-lint) exec node "$SCRIPT_DIR/lib/ste-lint.cjs" "$@" ;;
+  release-notes) exec node "$SCRIPT_DIR/lib/release-notes.cjs" "$@" ;;
+  secret-scan) exec node "$SCRIPT_DIR/lib/secret-scan.cjs" "$@" ;;
+  driver)
+    command -v node >/dev/null 2>&1 || die 'driver needs Node.js 18+'
+    exec node "$SCRIPT_DIR/lib/driver.cjs" "$@" ;;
 esac
 TARGET=$(pwd)
 FORCE=0

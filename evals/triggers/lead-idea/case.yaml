@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: lead-idea
+tags: [lead]
+execution:
+  prompt: "My team swaps on-call shifts in a chat thread and we lose track. I want something for that, not sure yet what it should be."
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+graders:
+  - name: moskills-skill-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:moskills:)?(?:preview|align-intent)"'
