@@ -1,6 +1,6 @@
 {
   "description": "Writing and content: Markdown, posts, docs.",
   "plugins": {
-    "moskills@moskills": "^0.11"
+    "moskills@moskills": "^0.12"
   }
 }
