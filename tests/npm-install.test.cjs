@@ -74,6 +74,11 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
     assert.match(ok(call(['run-state', 'list'], dir)), /default\s+not done\s+0\/1/);
     ok(call(['design', 'init', '--target', dir], dir));
     assert.match(ok(call(['design', 'check', '--target', dir], dir)), /design\.md: OK/);
+    assert.match(ok(call(['driver', '--help'])), /moskills driver \[moskills\|superpowers\|ask\]/);
+    assert.match(ok(call(['driver', '--target', dir], dir)), /driver: moskills/);
+    assert.match(ok(call(['driver', 'moskills', '--target', dir], dir)), /driver: moskills \(saved in \.moskills\.json\)/);
+    const vc = call(['version-check', '--target', dir], dir);
+    assert.doesNotMatch(vc.stderr, /unknown command/i);
   });
   await t.test('evolvebook aliases keep helper help', () => {
     for (const args of [['evolvebook', 'help'], ['evolvebooks', '--help']])
