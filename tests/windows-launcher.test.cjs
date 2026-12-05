@@ -53,6 +53,9 @@ test('npm launcher runs node-only commands with no shell available', () => {
     r = run(['design', 'init']);
     assert.equal(r.status, 0, r.stderr);
     assert.match(run(['design', 'check']).stdout, /design\.md: OK/);
+    r = run(['driver', '--help']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /moskills driver/);
     r = run(['doctor']);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /could not find a POSIX shell|could not start its shell/);
