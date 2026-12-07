@@ -250,6 +250,72 @@ test_agent_guard_allows_markdown_setext_heading() {
   pass 'agent guard allows markdown setext heading'
 }
 
+# The three letters of the blocked word, built here so that this file never holds the word itself.
+guard_word() {
+  printf '%s%s' 'TB' 'D'
+}
+
+test_agent_guard_allows_blocked_word_inside_longer_string() {
+  project=$(make_project guard-word-inside-string)
+  output_file="$TMP_ROOT/guard-word-inside-string-output.txt"
+  git -C "$project" init >/dev/null 2>&1
+
+  run_installer --target "$project" >"$TMP_ROOT/guard-word-inside-string-install-output.txt"
+
+  # A package hash can hold the three letters by chance.
+  printf '%s\n' "integrity: sha512-gw4k9syEmnckbOgw2A2FU1$(guard_word)dX9hfwV9jEn==" >"$project/notes.txt"
+  git -C "$project" add notes.txt
+
+  (cd "$project" && sh .claude/hooks/agent-guard.sh) >"$output_file" 2>&1 || fail 'the blocked word inside a longer string must pass the guard'
+
+  pass 'agent guard allows the blocked word inside a longer string'
+}
+
+test_agent_guard_blocks_blocked_word_as_whole_word() {
+  project=$(make_project guard-whole-word)
+  output_file="$TMP_ROOT/guard-whole-word-output.txt"
+  git -C "$project" init >/dev/null 2>&1
+
+  run_installer --target "$project" >"$TMP_ROOT/guard-whole-word-install-output.txt"
+
+  printf '%s\n' "Release date: $(guard_word)." >"$project/plan.md"
+  git -C "$project" add plan.md
+
+  if (cd "$project" && sh .claude/hooks/agent-guard.sh) >"$output_file" 2>&1; then
+    fail 'the blocked word as a whole word must fail the guard'
+  fi
+
+  assert_contains "$output_file" 'blocked placeholder phrase found in plan.md'
+  pass 'agent guard blocks the blocked word as a whole word'
+}
+
+test_agent_guard_skips_phrase_check_in_lockfiles() {
+  project=$(make_project guard-lockfiles)
+  output_file="$TMP_ROOT/guard-lockfiles-output.txt"
+  git -C "$project" init >/dev/null 2>&1
+
+  run_installer --target "$project" >"$TMP_ROOT/guard-lockfiles-install-output.txt"
+
+  # Generated files: nobody writes a placeholder in them, and nobody can remove one.
+  mkdir -p "$project/apps/web"
+  for lockfile in pnpm-lock.yaml apps/web/package-lock.json yarn.lock Cargo.lock; do
+    printf '%s\n' "resolved $(guard_word) fake test" >"$project/$lockfile"
+    git -C "$project" add "$lockfile"
+  done
+
+  (cd "$project" && sh .claude/hooks/agent-guard.sh) >"$output_file" 2>&1 || fail 'lockfiles must pass the phrase check'
+
+  # A conflict marker in a lockfile is still refused.
+  printf '%s\n' '<<<<<<< HEAD' >"$project/pnpm-lock.yaml"
+  git -C "$project" add pnpm-lock.yaml
+  if (cd "$project" && sh .claude/hooks/agent-guard.sh) >"$output_file" 2>&1; then
+    fail 'a conflict marker in a lockfile must fail the guard'
+  fi
+  assert_contains "$output_file" 'conflict marker found in pnpm-lock.yaml'
+
+  pass 'agent guard skips the phrase check in lockfiles'
+}
+
 test_hook_install_supports_gitdir_file() {
   project=$(make_project gitdir-file-hooks)
   output_file="$TMP_ROOT/gitdir-file-hooks-output.txt"
@@ -1598,6 +1664,9 @@ test_hooks_are_installed_by_default
 test_hooks_install_with_flag
 test_agent_guard_checks_staged_content_not_worktree
 test_agent_guard_allows_markdown_setext_heading
+test_agent_guard_allows_blocked_word_inside_longer_string
+test_agent_guard_blocks_blocked_word_as_whole_word
+test_agent_guard_skips_phrase_check_in_lockfiles
 test_hook_install_supports_gitdir_file
 test_init_installs_delegation_standard
 test_sync_rewrites_marker_block_with_new_imports

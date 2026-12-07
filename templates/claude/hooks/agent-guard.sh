@@ -124,6 +124,16 @@ is_managed() {
   printf '%s\n' "$managed_files" | grep -qxF -- "$1"
 }
 
+# Lockfiles are written by a package manager. Nobody types a placeholder in
+# them, and nobody can remove a hash that matches one by chance.
+is_lockfile() {
+  case "${1##*/}" in
+    pnpm-lock.yaml | package-lock.json | npm-shrinkwrap.json | yarn.lock | bun.lock | bun.lockb) return 0 ;;
+    Cargo.lock | poetry.lock | uv.lock | Pipfile.lock | Gemfile.lock | composer.lock | go.sum | flake.lock) return 0 ;;
+  esac
+  return 1
+}
+
 if [ -z "$staged_files" ]; then
   # Deletions are not in the phrase scan. A deleted proven file is still a commit.
   if ! check_run_proof; then
@@ -140,15 +150,19 @@ while IFS= read -r staged_file; do
     mark_failure "conflict marker found in $staged_file"
   fi
 
-  if is_managed "$staged_file"; then
+  if is_managed "$staged_file" || is_lockfile "$staged_file"; then
     continue
   fi
 
+  # The short word counts only as a whole word: a hash or an identifier can
+  # hold its letters by chance.
   if git show ":$staged_file" 2>/dev/null | grep -F \
     -e 'TODO: implement later' \
-    -e 'TBD' \
     -e 'fake test' \
     -e 'tests passed without running' \
+    >/dev/null 2>&1 ||
+    git show ":$staged_file" 2>/dev/null | grep -E \
+    -e '(^|[^[:alnum:]_])TBD([^[:alnum:]_]|$)' \
     >/dev/null 2>&1; then
     mark_failure "blocked placeholder phrase found in $staged_file"
   fi
