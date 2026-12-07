@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+## 0.12.1
+
 ### Fixed
 
 - **Commit check: a lockfile no longer fails by accident.** The phrase check of the Git pre-commit hook searched each staged file for a short placeholder word, also inside longer strings. A package hash in `pnpm-lock.yaml` held its letters by chance, and the commit was refused. The check now counts that word only as a whole word. It also skips the phrase check in lockfiles (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `Cargo.lock` and others). A conflict marker and a secret in a lockfile are still refused. Run `moskills sync` in a project to get the new hook.
+- **npm launcher runs `driver` and `version-check`:** the `moskills` command installed from npm refused these two commands. It now runs them, and its help lists them.
 
 ## 0.12.0
 
