@@ -41,6 +41,9 @@ Options: --target <path>, --with-hooks, --force, --verbose.
          --agents adds .agents/skills; --opencode adds native OpenCode V2
          commands and a soft-gate plugin (implies --agents).
          --no-opencode-plugin keeps the commands but skips that plugin.
+         --antigravity adds native Antigravity rules (.agents/rules/) and
+         lifecycle hooks (.agents/hooks.json) (implies --agents).
+         --no-antigravity-hooks keeps rules and skills but skips hooks.json.
 After setup, open your agent in this project and ask normally: "Fix this bug."
 Update CLI: npm install -g moskills@latest. Remove CLI: npm uninstall -g moskills.
 `;

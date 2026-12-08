@@ -1656,6 +1656,65 @@ test_plugin_commands_offer_autoupdate() {
   pass '/moskills-doctor and /moskills-sync offer automatic updates'
 }
 
+test_init_antigravity_installs_native_assets() {
+  d=$(make_project init-antigravity)
+  run_moskills init --antigravity --target "$d" >/dev/null
+  [ -f "$d/.agents/skills/tdd/SKILL.md" ] || fail 'expected .agents/skills/tdd/SKILL.md'
+  [ -f "$d/.agents/rules/moskills-base.md" ] || fail 'expected .agents/rules/moskills-base.md'
+  [ -f "$d/.agents/hooks/moskills-hook.cjs" ] || fail 'expected .agents/hooks/moskills-hook.cjs'
+  [ -f "$d/.agents/hooks.json" ] || fail 'expected .agents/hooks.json'
+  assert_contains "$d/.moskills.json" '"antigravity": true'
+  assert_contains "$d/.moskills.json" '"agents": true'
+  assert_contains "$d/AGENTS.md" 'Antigravity rules live in .agents/rules/'
+  pass 'init --antigravity installs rules, skills, hooks.json, and AGENTS.md block'
+}
+
+test_init_antigravity_can_skip_hooks() {
+  d=$(make_project init-antigravity-nohooks)
+  run_moskills init --antigravity --no-antigravity-hooks --target "$d" >/dev/null
+  [ -f "$d/.agents/rules/moskills-base.md" ] || fail 'expected rules'
+  [ ! -e "$d/.agents/hooks.json" ] || fail 'expected hooks.json skipped'
+  [ ! -e "$d/.agents/hooks/moskills-hook.cjs" ] || fail 'expected hook adapter skipped'
+  pass 'init --antigravity --no-antigravity-hooks skips hooks.json'
+}
+
+test_sync_maintains_antigravity_assets() {
+  d=$(make_project sync-antigravity)
+  run_moskills init --target "$d" >/dev/null
+  [ ! -e "$d/.agents/hooks.json" ] || fail 'should not install antigravity before opt-in'
+  run_moskills sync --antigravity --target "$d" >/dev/null
+  [ -f "$d/.agents/rules/moskills-base.md" ] || fail 'sync --antigravity installs rules'
+  [ -f "$d/.agents/hooks.json" ] || fail 'sync --antigravity installs hooks.json'
+  rm "$d/.agents/hooks.json" "$d/.agents/rules/moskills-base.md"
+  run_moskills sync --target "$d" >/dev/null
+  [ -f "$d/.agents/hooks.json" ] || fail 'subsequent sync restores hooks.json without flag'
+  [ -f "$d/.agents/rules/moskills-base.md" ] || fail 'subsequent sync restores rules without flag'
+  pass 'sync --antigravity persists opt-in and restores missing assets'
+}
+
+test_doctor_reports_antigravity_soft_lock() {
+  d=$(make_project doctor-antigravity)
+  run_moskills init --antigravity --no-hooks --target "$d" >/dev/null
+  out="$TMP_ROOT/doctor-antigravity.txt"
+  MOSKILLS_DISTRIBUTION=npm run_moskills doctor --target "$d" >"$out" || true
+  assert_contains "$out" 'Antigravity'
+  assert_contains "$out" 'lock visual-flag: soft (Antigravity edit hook'
+  pass 'doctor reports Antigravity soft locks'
+}
+
+test_link_detects_antigravity_t3_userdata() {
+  h="$TMP_ROOT/home-t3-agy"
+  mkdir -p "$h/.t3/userdata/providers/antigravity/abc123/config"
+  HOME=$h run_moskills link >/dev/null
+  [ -L "$h/.t3/userdata/providers/antigravity/abc123/config/skills/tdd" ] || fail 'expected t3 antigravity tdd symlink'
+  out="$TMP_ROOT/status-t3-agy.txt"
+  HOME=$h run_moskills status >"$out"
+  assert_contains "$out" 'antigravity-t3:'
+  HOME=$h run_moskills unlink >/dev/null
+  [ ! -L "$h/.t3/userdata/providers/antigravity/abc123/config/skills/tdd" ] || fail 'expected unlink to remove t3 antigravity symlink'
+  pass 'link/status/unlink supports standalone T3 Code Antigravity userdata dir'
+}
+
 mkdir -p "$TMP_ROOT"
 test_generic_install_creates_claude_files
 test_commands_point_to_matching_skills
@@ -1713,6 +1772,11 @@ test_repeat_init_preserves_opencode_opt_in
 test_doctor_detects_opencode_drift
 test_doctor_reports_opencode_soft_lock
 test_link_detects_opencode_config
+test_init_antigravity_installs_native_assets
+test_init_antigravity_can_skip_hooks
+test_sync_maintains_antigravity_assets
+test_doctor_reports_antigravity_soft_lock
+test_link_detects_antigravity_t3_userdata
 test_self_update_refuses_outside_git_checkout
 test_schedule_update_writes_launch_agent
 test_install_script_installs_standalone_copy
