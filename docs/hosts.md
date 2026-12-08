@@ -8,7 +8,8 @@ inside that host.
 |---|---|---|---|
 | Claude Code | `.claude/` managed layer, `CLAUDE.md` imports, plugin hooks | Claude Code plugin | Session context, commit gate, visual flag |
 | OpenCode V2 | `.opencode/commands/`, `.opencode/plugins/moskills/`, `.agents/skills/`, `AGENTS.md` | `~/.config/opencode/skills/` | Context and notice, commit gate, visual flag |
-| Codex, Antigravity, other `.agents` readers | `.agents/skills/`, `AGENTS.md` | `~/.agents/skills/` or the host's skills folder | None; instructions ask for the CLI checks |
+| Antigravity | `.agents/rules/moskills-*.md`, `.agents/hooks.json`, `.agents/skills/`, `AGENTS.md` | `~/.gemini/config/skills/` (and T3 Antigravity userdata) | SessionStart / PreInvocation context, PreToolUse commit gate, PostToolUse visual flag |
+| Codex, other `.agents` readers | `.agents/skills/`, `AGENTS.md` | `~/.agents/skills/` or the host's skills folder | None; instructions ask for the CLI checks |
 | Any terminal | Git pre-commit hook | n/a | Hard commit gate |
 
 The Git pre-commit hook is the hard gate for every host. A host plugin can only
@@ -66,3 +67,43 @@ The skip flags match the CLI: `MOSKILLS_NO_CONTEXT=1`,
 
 OpenCode loads project commands and plugins at startup. Start a new OpenCode
 session after `init` or `sync` if the commands or hooks do not appear.
+
+## Antigravity
+
+Install the CLI once, then opt the project in:
+
+```sh
+moskills init --antigravity
+```
+
+`--antigravity` implies `--agents` and records `"antigravity": true` in
+`.moskills.json`. Later `moskills sync` runs keep the Antigravity rules and
+hooks without the flag. Use `moskills sync --antigravity` for an existing
+project.
+
+What Antigravity discovers automatically:
+
+| Path | Purpose |
+|---|---|
+| `.agents/rules/moskills-*.md` | Managed standard rules loaded automatically (under the 24 KB per-file cap) |
+| `.agents/skills/` | Project skills with `SKILL.md` frontmatter (progressive disclosure) |
+| `AGENTS.md` | Managed instruction block written by `--agents` |
+| `.agents/hooks.json` | Lifecycle hooks (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`) |
+| `.agents/hooks/moskills-hook.cjs` | Zero-dependency hook adapter delegating to the installed `moskills` CLI |
+
+The hook adapter follows Antigravity's `hooks.json` contract:
+
+- `SessionStart` and `PreInvocation` run `moskills context` (plus `moskills notice`
+  at session start) and emit `injectSteps` with `systemMessage`.
+- `PreToolUse` on `run_command` runs `moskills commit-gate` for `git commit`
+  commands and returns `{"decision": "deny", "reason": "..."}` with exit code `0`
+  (or fails open with `{"decision": "allow"}` if the CLI is absent).
+- `PostToolUse` on file edit/write tools runs `moskills visual-flag` so UI edits
+  require visual proof before `run-state done`.
+
+Skip flags match the CLI: `MOSKILLS_NO_CONTEXT=1`, `MOSKILLS_NO_COMMIT_GATE=1`,
+and `MOSKILLS_NO_VISUAL_GATE=1`. Use `--no-antigravity-hooks` to install skills
+and rules without `.agents/hooks.json`.
+
+For global skills, `moskills link` links into `~/.gemini/config/skills` and any
+separate T3 Code Antigravity userdata `~/.t3/userdata/providers/antigravity/*/config/skills`.

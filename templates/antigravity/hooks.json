@@ -1,0 +1,42 @@
+{
+  "moskills": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/moskills-hook.cjs session-start",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/moskills-hook.cjs pre-invocation",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/moskills-hook.cjs pre-tool-use",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/moskills-hook.cjs post-tool-use",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
