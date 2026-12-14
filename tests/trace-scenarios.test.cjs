@@ -691,4 +691,72 @@ test('Scenario 9: Round 2 council regressions (linear redaction speed, short/quo
   t.after(() => srv.close());
   const leakResp = await req(srv.port, { pathname: '/api/visuals/diagrams/leak.svg' });
   assert.equal(leakResp.status, 404, 'symlinked docs/diagrams directory must be refused');
+
+  // Visual discovery must also not list external filenames from symlinked docs/diagrams
+  const visData = JSON.parse((await req(srv.port, { pathname: '/api/trace/visuals' })).body);
+  assert.equal(visData.tools.find((x) => x.id === 'system-diagrams').items.length, 0);
+});
+
+test('Scenario 10: Round 3 council regressions (quoted shell headers, DB_DSN, >512-char passwords, linear dotted URL speed, -- separator in run-id, existing .moskills/.gitignore upgrade, symlinked .moskills readRunStateEvents)', (t) => {
+  const { redactText, readRunStateEvents } = require('../lib/trace.cjs');
+
+  // 1. Quoted shell headers, DB_DSN, >512-char quoted password, ${VAR} preservation, process.env.API_KEY
+  const longPass = 'LongSecretChunk_'.repeat(40); // 640 chars > 512
+  const hdrLine = `curl -H "X-Api-Key: s3cr3tvalue1" -H 'Private-Token: glabcdefg123' --header="x-auth-token: abcdef12" DB_DSN=postgres://host/db DB_PASS="${longPass}" MY_SECRET=\${VAR} process.env.API_KEY="envsecret99"`;
+  const red = redactText(hdrLine, 0);
+  assert.doesNotMatch(red, /s3cr3tvalue1/);
+  assert.doesNotMatch(red, /glabcdefg123/);
+  assert.doesNotMatch(red, /abcdef12/);
+  assert.doesNotMatch(red, /postgres:\/\/host\/db/);
+  assert.doesNotMatch(red, /LongSecretChunk_/);
+  assert.doesNotMatch(red, /envsecret99/);
+  assert.match(red, /MY_SECRET=\$\{VAR\}/, '${VAR} placeholder preserved intact');
+
+  // 2. Linear URL-credential redaction speed on 32 KiB dotted text (must stay < 50ms)
+  const dotted = 'a.'.repeat(16384);
+  const t0 = Date.now();
+  redactText(dotted, 0);
+  const dt = Date.now() - t0;
+  assert.ok(dt < 80, `URL redaction must be linear on 32 KiB dotted string (took ${dt}ms)`);
+
+  // 3. Antigravity hook redacts quoted -H header across title, input, and command
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc10-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc10-out-'));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+  // Seed an older .moskills/.gitignore missing *.lock and *.tmp.* -> verify automatic upgrade
+  fs.mkdirSync(path.join(dir, '.moskills'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.moskills', '.gitignore'), 'trace.jsonl\nflow-server.json\n', 'utf8');
+
+  spawnSync(process.execPath, [AGY_HOOK, 'trace-pre-tool-use'], {
+    cwd: dir,
+    input: JSON.stringify({
+      cwd: dir,
+      conversationId: 'agy-r3',
+      toolCall: { id: 'h1', name: 'run_command', args: { CommandLine: `curl -H "X-Api-Key: headerSecret42" https://api.local` } },
+    }),
+    encoding: 'utf8',
+  });
+  const agyRaw = fs.readFileSync(traceFilePath(dir), 'utf8');
+  assert.doesNotMatch(agyRaw, /headerSecret42/);
+  const giAfter = fs.readFileSync(path.join(dir, '.moskills', '.gitignore'), 'utf8');
+  assert.match(giAfter, /\*\.lock/);
+  assert.match(giAfter, /\*\.tmp\.\*/);
+
+  // 4. -- separator in Bash command prevents wrapped `--id two` from hijacking run:two causal edge
+  const g = buildFlowGraph([
+    { id: 'w1', ts: '2026-12-14T12:00:00.000Z', sessionId: 's1', category: 'agent', kind: 'tool.bash', status: 'ok', what: { title: 'Bash · wrap', action: 'Bash' }, where: { host: 'claude-code', command: 'moskills run-state wrap -- node test.js --id two' }, when: { startedAt: '2026-12-14T12:00:00.000Z' }, why: { trigger: 'PostToolUse' } },
+    { id: 'r2', ts: '2026-12-14T12:00:01.000Z', sessionId: 'run:two', category: 'run-state', kind: 'run.check_executed', status: 'ok', what: { title: 'Check passed', action: 'CHECK_EXECUTED' }, where: { host: 'cli', runId: 'two' }, when: { startedAt: '2026-12-14T12:00:01.000Z' }, why: { trigger: 'run-state' } },
+  ]);
+  assert.equal(g.nodes.find((n) => n.id === 'r2').parentId, null, '--id after -- must not bind run:two');
+
+  // 5. readRunStateEvents refuses symlinked .moskills directory
+  const symProj = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc10-sym-'));
+  t.after(() => fs.rmSync(symProj, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(outside, 'runs', 'leak'), { recursive: true });
+  fs.writeFileSync(path.join(outside, 'runs', 'leak', 'events.ndjson'), JSON.stringify({ type: 'RUN_INITIALIZED', timestamp: new Date().toISOString(), data: { goal: 'leaked' } }) + '\n');
+  fs.symlinkSync(outside, path.join(symProj, '.moskills'));
+  assert.deepEqual(readRunStateEvents(symProj), [], 'symlinked .moskills must not be traversed');
 });

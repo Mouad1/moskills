@@ -9,8 +9,10 @@ import crypto from "node:crypto"
 const MAX_TRACE_BYTES = 4 * 1024 * 1024
 const TRIM_KEEP_BYTES = 2 * 1024 * 1024
 const PEM_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g
+const URL_CREDS_RE = /(^|[\s'"`({[=,])([a-z][a-z0-9+.-]{0,15}:\/\/[^\s/:@'"`]{1,128}):([^\s/@'"`]{1,256})@([^\s/'"`]{1,256})/gi
 const SENSITIVE_KEY_RE = /(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i
-const KV_SECRET_RE = /(^|[\s{,;([`])(["']?)([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?))\2(\s*[:=]\s*)(?:"([^"\r\n]{1,512})"|'([^'\r\n]{1,512})'|(\[REDACTED:[^\]]+\]|[^\s'"`,;}\]]{1,512}))/gi
+const KV_SECRET_RE = /(^|[\s{,;([`"'.])(["']?)([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|DSN))\2(\s*[:=]\s*)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\$\{[^}\r\n]+\}|\[REDACTED:[^\]]+\]|[^\s'"`,;}\]]+))/gi
+const LOCAL_GI_LINES = ["trace.jsonl", "trace.meta.json", "flow-server.json", "dashboard-server.json", "*.lock", "*.tmp.*"]
 
 function isExplicitPlaceholder(value) {
   const v = String(value || "").trim()
@@ -52,7 +54,7 @@ function redactQuick(text, maxLen = 240) {
     .replace(/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, "[REDACTED:sendgrid-key]")
     .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED:slack-token]")
     .replace(/\b((?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{8,})\b/gi, (m, sc, tok) => (isExplicitPlaceholder(tok) ? m : `${sc}[REDACTED:auth]`))
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, (m, pre, pass, host) => (isExplicitPlaceholder(pass) ? m : `${pre}:[REDACTED:url-creds]@${host}`))
+    .replace(URL_CREDS_RE, (m, lead, pre, pass, host) => (isExplicitPlaceholder(pass) ? m : `${lead}${pre}:[REDACTED:url-creds]@${host}`))
     .replace(KV_SECRET_RE, (full, lead, kq, key, sep, dq, sq, bare) => {
       const val = dq !== undefined ? dq : (sq !== undefined ? sq : bare)
       if (isExplicitPlaceholder(val)) return full
@@ -77,12 +79,24 @@ function appendTrace(project, event) {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
     }
     const gi = join(dir, ".gitignore")
-    if (!existsSync(gi)) {
-      try {
+    try {
+      if (existsSync(gi)) {
+        const gst = lstatSync(gi)
+        if (!gst.isSymbolicLink() && gst.isFile()) {
+          const cur = readFileSync(gi, "utf8")
+          const have = new Set(cur.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))
+          const missing = LOCAL_GI_LINES.filter((l) => !have.has(l))
+          if (missing.length) {
+            const pfx = cur.length > 0 && !cur.endsWith("\n") ? "\n" : ""
+            const gfd = openSync(gi, constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW || 0), 0o600)
+            try { writeFileSync(gfd, `${pfx}${missing.join("\n")}\n`, "utf8") } finally { closeSync(gfd) }
+          }
+        }
+      } else {
         const gfd = openSync(gi, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600)
-        try { writeFileSync(gfd, "trace.jsonl\ntrace.meta.json\nflow-server.json\ndashboard-server.json\n*.lock\n*.tmp.*\n", "utf8") } finally { closeSync(gfd) }
-      } catch {}
-    }
+        try { writeFileSync(gfd, `${LOCAL_GI_LINES.join("\n")}\n`, "utf8") } finally { closeSync(gfd) }
+      }
+    } catch {}
     const file = join(dir, "trace.jsonl")
     const lockFile = join(dir, "trace.lock")
     let locked = false
