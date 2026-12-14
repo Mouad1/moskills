@@ -332,35 +332,271 @@ test('Scenario 6: stale PID auto-cleanup, busy-port fallback, and MOSKILLS_AUTO_
   assert.equal(liveResp.status, 200);
 });
 
-test('Scenario 8: zoom-at-cursor math preserves world point and keeps adaptive grid aligned across 15%-300%', () => {
-  // Mirror the exact math in lib/trace-ui.cjs to verify invariants across full zoom range
-  const MIN_ZOOM = 0.15;
-  const MAX_ZOOM = 3.0;
-  let cam = { x: 120, y: -45, scale: 1.0 };
-  const mx = 420;
-  const my = 280;
-  const worldBefore = { x: (mx - cam.x) / cam.scale, y: (my - cam.y) / cam.scale };
+test('Scenario 7: council regression tests (JSON secrets, PEM body, Read omission, target vs cwd, SVG/HTML sandbox CSP, visualStatus, SSE teardown, PostToolUseFailure, cross-session isolation, authenticated stop)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc7-'));
+  const sub = path.join(dir, 'packages', 'sub');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.mkdirSync(path.join(dir, '.moskills', 'scratch'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'docs', 'diagrams'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.moskills', 'scratch', 'play.html'), '<script>window.x=1</script>');
+  fs.writeFileSync(path.join(dir, 'docs', 'diagrams', 'd.svg'), '<svg><script>alert(1)</script></svg>');
+  fs.writeFileSync(path.join(dir, 'App.tsx'), 'export const App = () => null;\n');
 
-  for (const delta of [-140, -60, -20, 40, 140, 140, -140, -140, -140]) {
-    const clamped = Math.max(-140, Math.min(140, delta));
-    const factor = Math.exp(-clamped * 0.0018);
-    const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, cam.scale * factor));
-    const ratio = nextScale / cam.scale;
-    cam = {
-      x: mx - (mx - cam.x) * ratio,
-      y: my - (my - cam.y) * ratio,
-      scale: nextScale,
+  // 1. Complete PEM body, JSON-quoted secrets, Basic auth, and Read output omission
+  const pemBody = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC9';
+  const pemFull = '-----BEGIN ' + 'PRIVATE KEY-----\n' + pemBody + '\n-----END ' + 'PRIVATE KEY-----';
+  const jsonPass = 'hunter' + '2222secret';
+  const basicTok = 'YWxpY2U6c2VjcmV0MTIzNA==';
+  const readResp = 'DB_PASS=s3cr3tEnvFileValue999';
+
+  runHook('claude-code', 'PostToolUse', {
+    cwd: sub,
+    session_id: 's-red',
+    tool_name: 'Read',
+    tool_input: { file_path: path.join(dir, '.env'), password: jsonPass, pem: pemFull, auth: `Basic ${basicTok}` },
+    tool_response: readResp,
+  }, dir);
+
+  // Must land in explicit --target (dir), NOT in payload.cwd (sub)!
+  assert.ok(fs.existsSync(traceFilePath(dir)), 'trace written to explicit --target root');
+  assert.ok(!fs.existsSync(traceFilePath(sub)), 'no stray trace file in payload.cwd subfolder');
+  const raw = fs.readFileSync(traceFilePath(dir), 'utf8');
+  assert.doesNotMatch(raw, new RegExp(pemBody));
+  assert.doesNotMatch(raw, new RegExp(jsonPass));
+  assert.doesNotMatch(raw, new RegExp(basicTok));
+  assert.doesNotMatch(raw, /s3cr3tEnvFileValue999/);
+  assert.match(raw, /Read output omitted/);
+  // Local .moskills/.gitignore created automatically
+  assert.ok(fs.existsSync(path.join(dir, '.moskills', '.gitignore')));
+
+  // 2. Cross-session toolCallId collision isolation + PostToolUseFailure + PermissionDenied
+  runHook('claude-code', 'PreToolUse', { cwd: dir, session_id: 'sA', tool_use_id: 'dup-1', tool_name: 'Bash', tool_input: { command: 'echo A' } }, dir);
+  runHook('claude-code', 'PreToolUse', { cwd: dir, session_id: 'sB', tool_use_id: 'dup-1', tool_name: 'Bash', tool_input: { command: 'echo B' } }, dir);
+  runHook('claude-code', 'PostToolUseFailure', { cwd: dir, session_id: 'sB', tool_use_id: 'dup-1', tool_name: 'Bash', tool_input: { command: 'echo B' }, error: 'boom B' }, dir);
+  runHook('claude-code', 'PermissionDenied', { cwd: dir, session_id: 'sA', tool_use_id: 'dup-1', tool_name: 'Bash', tool_input: { command: 'echo A' }, reason: 'denied A' }, dir);
+
+  const paired = readTraceEvents(dir);
+  const nodeA = paired.find((e) => e.sessionId === 'sA' && e.kind === 'tool.bash');
+  const nodeB = paired.find((e) => e.sessionId === 'sB' && e.kind === 'tool.bash');
+  assert.equal(nodeA.status, 'blocked', 'PermissionDenied closes sA tool call');
+  assert.equal(nodeB.status, 'failed', 'PostToolUseFailure closes sB tool call');
+  assert.doesNotMatch(nodeA.what.output, /boom B/, 'sB output never leaks into sA');
+
+  // 3. EXTERNAL_EVIDENCE_RECORDED failed status + real visualStatus discovery
+  const engine = new RunStateEngine(dir);
+  engine.initRun({ runId: 'r-vis', goal: 'Visual test', scope: ['App.tsx'], tasks: [{ id: 'task-1', title: 'UI' }] });
+  engine.requireVisual({ runId: 'r-vis', files: ['App.tsx'] });
+  engine.recordExternalEvidence({ runId: 'r-vis', checkId: 'ext-1', source: 'ci', status: 'failed', exitCode: 1, relevantFiles: ['App.tsx'] });
+
+  const evs = readTraceEvents(dir);
+  const extEv = evs.find((e) => e.what.action === 'EXTERNAL_EVIDENCE_RECORDED');
+  assert.equal(extEv.status, 'failed', 'failed external evidence maps to failed status');
+
+  // 4. Server CSP sandboxing on SVG & scratch HTML + visual gate discovery + SSE watcher teardown + authenticated stop
+  const srv = await startTraceServer({ targetDir: dir, port: 0 });
+  t.after(async () => {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const vis = JSON.parse((await req(srv.port, { pathname: '/api/trace/visuals' })).body);
+  const vg = vis.tools.find((x) => x.id === 'visual-gate');
+  assert.equal(vg.status, 'warn', 'real task.visual.required shows pending visual proof');
+  assert.match(vg.badge, /1 awaiting look/);
+
+  const svgResp = await req(srv.port, { pathname: '/api/visuals/diagrams/d.svg' });
+  assert.equal(svgResp.status, 200);
+  assert.match(svgResp.headers['content-security-policy'] || '', /sandbox/);
+  assert.doesNotMatch(svgResp.headers['content-security-policy'] || '', /allow-same-origin/);
+  assert.doesNotMatch(svgResp.headers['content-security-policy'] || '', /script-src/);
+
+  const htmlResp = await req(srv.port, { pathname: '/api/visuals/scratch/play.html' });
+  assert.equal(htmlResp.status, 200);
+  assert.match(htmlResp.headers['content-security-policy'] || '', /sandbox allow-scripts/);
+  assert.doesNotMatch(htmlResp.headers['content-security-policy'] || '', /allow-same-origin/);
+
+  // SSE watchers start on connect and tear down automatically when last client disconnects
+  assert.equal(srv.router.isWatching(), false);
+  await new Promise((resolve, reject) => {
+    const sse = http.get({ host: '127.0.0.1', port: srv.port, path: '/api/trace/stream', headers: { Host: `127.0.0.1:${srv.port}` } }, (res) => {
+      res.once('data', () => {
+        assert.equal(srv.router.isWatching(), true);
+        sse.destroy();
+        setTimeout(() => {
+          assert.equal(srv.router.isWatching(), false, 'watchers released when last SSE client disconnects');
+          resolve();
+        }, 60);
+      });
+    });
+    sse.on('error', () => {});
+    setTimeout(() => reject(new Error('SSE teardown timeout')), 3000);
+  });
+
+  // Unauthenticated shutdown rejected (403)
+  const badStop = await req(srv.port, {
+    method: 'POST', pathname: '/api/trace/shutdown',
+    headers: { 'Content-Type': 'application/json', 'X-Moskills-Action': '1', 'X-Moskills-Token': 'wrong' },
+    body: '{}',
+  });
+  assert.equal(badStop.status, 403);
+
+  // Symlinked trace.jsonl rejected on write and clear
+  const outside = path.join(dir, 'outside.txt');
+  fs.writeFileSync(outside, 'PROTECTED');
+  fs.unlinkSync(traceFilePath(dir));
+  fs.symlinkSync(outside, traceFilePath(dir));
+  assert.equal(recordTraceEvent(dir, { title: 'nope' }), null);
+  const badClear = await req(srv.port, {
+    method: 'POST', pathname: '/api/trace/clear',
+    headers: { 'Content-Type': 'application/json', 'X-Moskills-Action': '1' },
+    body: '{}',
+  });
+  assert.equal(badClear.status, 500, 'symlinked trace.jsonl clear refuses and returns 500');
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'PROTECTED');
+});
+
+test('Scenario 8: execute shipped FLOW_JS in VM to verify zoom-at-cursor, negative follow-live Y, and XSS-safe class escaping', () => {
+  const vm = require('node:vm');
+  const { FLOW_JS } = require('../lib/trace-ui.cjs');
+
+  // Minimal DOM mock to run the actual shipped FLOW_JS
+  const elements = new Map();
+  const makeEl = (id) => {
+    const listeners = new Map();
+    const el = {
+      id,
+      style: {},
+      dataset: {},
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      value: 'all',
+      checked: true,
+      hidden: false,
+      disabled: false,
+      attributes: {},
+      classList: {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+      },
+      setAttribute(k, v) { this.attributes[k] = v; },
+      removeAttribute(k) { delete this.attributes[k]; },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }),
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, ev) {
+        for (const fn of (listeners.get(type) || [])) fn(ev);
+      },
+      querySelector: () => null,
+      setPointerCapture: () => {},
     };
-    const worldAfter = { x: (mx - cam.x) / cam.scale, y: (my - cam.y) / cam.scale };
-    assert.ok(Math.abs(worldAfter.x - worldBefore.x) < 1e-6, 'world X under cursor stays anchored');
-    assert.ok(Math.abs(worldAfter.y - worldBefore.y) < 1e-6, 'world Y under cursor stays anchored');
+    elements.set(id, el);
+    return el;
+  };
+  for (const id of [
+    'viewport', 'world', 'lanes-layer', 'edges-layer', 'nodes-layer', 'empty-state',
+    'live-status', 'live-label', 'stats-bar', 'session-select', 'search-input',
+    'follow-toggle', 'zoom-readout', 'zoom-in', 'zoom-out', 'zoom-fit', 'reset-layout',
+    'inspector', 'insp-category', 'insp-title', 'insp-body', 'insp-close',
+    'btn-visuals', 'visuals-drawer', 'visuals-body', 'visuals-close',
+    'btn-sample', 'btn-clear', 'theme-toggle', 'empty-preview-btn', 'toast',
+  ]) makeEl(id);
 
-    let grid = 24 * cam.scale;
-    while (grid < 14) grid *= 2;
-    while (grid > 48) grid /= 2;
-    const gx = ((cam.x % grid) + grid) % grid;
-    const gy = ((cam.y % grid) + grid) % grid;
-    assert.ok(grid >= 14 && grid <= 48);
-    assert.ok(gx >= 0 && gx < grid && gy >= 0 && gy < grid);
+  let esInstance = null;
+  class FakeEventSource {
+    constructor(url) { this.url = url; this.listeners = new Map(); esInstance = this; }
+    addEventListener(t, fn) { this.listeners.set(t, fn); }
+    emit(t, ev) { const fn = this.listeners.get(t); if (fn) fn(ev); }
   }
+
+  const sandbox = {
+    document: {
+      documentElement: { dataset: {} },
+      getElementById: (id) => elements.get(id),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    },
+    window: { addEventListener: () => {} },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    matchMedia: () => ({ matches: true }), // reduced motion -> synchronous cam updates
+    requestAnimationFrame: (fn) => { fn(0); return 1; },
+    cancelAnimationFrame: () => {},
+    performance: { now: () => 0 },
+    EventSource: FakeEventSource,
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    CSS: { escape: (s) => s },
+    setTimeout,
+    clearTimeout,
+    Math,
+    Number,
+    String,
+    Date,
+    Array,
+    Map,
+    Set,
+    JSON,
+  };
+  vm.runInNewContext(FLOW_JS, sandbox);
+
+  // 1. Feed a graph with a crafted category/status and a 3rd swimlane node at Y=820
+  const payload1 = {
+    graph: {
+      nodes: [
+        { id: 'n1', sessionId: 's1', laneSession: 's1', category: 'x" onclick="alert(1)', status: 'ok<b>', x: 56, y: 90, w: 272, h: 122, what: { title: '<script>1</script>' }, where: { host: 'cli' }, when: {}, why: {} },
+      ],
+      edges: [],
+      lanes: [{ id: 's1', host: 'cli', y: 56, height: 200, count: 1 }],
+      sessions: ['s1'],
+      stats: { total: 1, agent: 1, moskills: 0 },
+    },
+  };
+  esInstance.emit('trace', { data: JSON.stringify(payload1) });
+
+  const nodesHtml = elements.get('nodes-layer').innerHTML;
+  assert.doesNotMatch(nodesHtml, /onclick=/, 'crafted category must not inject HTML attributes');
+  assert.doesNotMatch(nodesHtml, /<script>/, 'title must be escaped');
+  assert.match(nodesHtml, /cat-agent/, 'unknown category coerced to safe allowlist value');
+
+  // 2. Push a new node deep in lane 3 (y=820) and verify followLatest scrolls to NEGATIVE camera Y
+  const payload2 = {
+    graph: {
+      nodes: [
+        ...payload1.graph.nodes,
+        { id: 'n2', sessionId: 's3', laneSession: 's3', category: 'agent', status: 'ok', x: 56, y: 820, w: 272, h: 122, what: { title: 'Lane 3' }, where: { host: 'cli' }, when: {}, why: {} },
+      ],
+      edges: [],
+      lanes: [{ id: 's1', host: 'cli', y: 56, height: 200, count: 1 }, { id: 's3', host: 'cli', y: 780, height: 200, count: 1 }],
+      sessions: ['s1', 's3'],
+      stats: { total: 2, agent: 2, moskills: 0 },
+    },
+  };
+  esInstance.emit('trace', { data: JSON.stringify(payload2) });
+  const tr = elements.get('world').style.transform;
+  const m = /translate3d\(([-\d.]+)px,([-\d.]+)px,0\) scale\(([-\d.]+)\)/.exec(tr);
+  assert.ok(m, `expected translate3d transform, got: ${tr}`);
+  assert.ok(Number(m[2]) < 0, `followLatest must scroll to negative Y for lane 3 node, got y=${m[2]}`);
+
+  // 3. Dispatch real wheel zoom at cursor (400, 250) and verify world point stays anchored
+  const before = { x: Number(m[1]), y: Number(m[2]), s: Number(m[3]) };
+  const worldBefore = { x: (400 - before.x) / before.s, y: (250 - before.y) / before.s };
+  elements.get('viewport').dispatch('wheel', {
+    preventDefault: () => {},
+    clientX: 400,
+    clientY: 250,
+    deltaX: 0,
+    deltaY: -100,
+    deltaMode: 0,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+  });
+  const m2 = /translate3d\(([-\d.]+)px,([-\d.]+)px,0\) scale\(([-\d.]+)\)/.exec(elements.get('world').style.transform);
+  const after = { x: Number(m2[1]), y: Number(m2[2]), s: Number(m2[3]) };
+  assert.ok(after.s > before.s, 'wheel up zoomed in');
+  const worldAfter = { x: (400 - after.x) / after.s, y: (250 - after.y) / after.s };
+  assert.ok(Math.abs(worldAfter.x - worldBefore.x) < 0.05, 'actual FLOW_JS anchors world X under cursor');
+  assert.ok(Math.abs(worldAfter.y - worldBefore.y) < 0.05, 'actual FLOW_JS anchors world Y under cursor');
 });

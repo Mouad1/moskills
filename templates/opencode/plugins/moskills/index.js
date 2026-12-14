@@ -2,28 +2,66 @@
 // The plugin is a soft gate: it reuses the moskills CLI and never replaces the
 // host-independent Git pre-commit hook.
 import { spawnSync } from "node:child_process"
-import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { basename, delimiter, join, relative, resolve } from "node:path"
 import crypto from "node:crypto"
 
+const PEM_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g
+const SENSITIVE_KEY_RE = /(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|SIGNING_?KEY|ENCRYPTION_?KEY|AUTH_?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i
+
+function redactObj(value, depth = 0) {
+  if (value === null || value === undefined) return value
+  if (depth > 5) return "[…]"
+  if (typeof value === "string") return redactQuick(value, 0)
+  if (typeof value !== "object") return value
+  if (Array.isArray(value)) return value.slice(0, 40).map((x) => redactObj(x, depth + 1))
+  const out = {}
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = SENSITIVE_KEY_RE.test(k) ? "[REDACTED:secret-field]" : redactObj(v, depth + 1)
+  }
+  return out
+}
+
 function redactQuick(text, maxLen = 240) {
-  let s = String(text || "")
-  s = s.replace(/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, "[REDACTED:private-key]")
+  let s = typeof text === "string" ? text : JSON.stringify(redactObj(text))
+  s = String(s || "")
+  s = s.replace(PEM_BLOCK_RE, "[REDACTED:private-key]")
     .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED:aws-key]")
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g, "[REDACTED:github-token]")
     .replace(/\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:api-key]")
     .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED:slack-token]")
-    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}\b/gi, "$1[REDACTED:bearer]")
+    .replace(/\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}\b/gi, "$1[REDACTED:auth]")
     .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, "$1:[REDACTED:url-creds]@$3")
-    .replace(/\b([A-Za-z0-9_]*(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CREDENTIALS?))\s*([:=])\s*(['"]?)([^\s'"`,;}\]]{6,})\3/gi, "$1$2$3[REDACTED:secret]$3")
+    .replace(/(["']?)([A-Za-z0-9_-]*(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CREDENTIALS?))\1\s*([:=])\s*(["']?)([^\s'"`,;}\]]{6,})\4/gi, "$1$2$1$3$4[REDACTED:secret]$4")
   return maxLen > 0 && s.length > maxLen ? `${s.slice(0, maxLen)}…` : s
 }
 
 function appendTrace(project, event) {
   if (process.env.MOSKILLS_NO_TRACE === "1") return
   try {
-    const dir = join(project, ".moskills")
-    mkdirSync(dir, { recursive: true })
+    const root = resolve(project)
+    const realRoot = existsSync(root) ? realpathSync(root) : root
+    const dir = join(root, ".moskills")
+    if (existsSync(dir)) {
+      const dst = lstatSync(dir)
+      if (dst.isSymbolicLink() || !dst.isDirectory()) return
+      const rel = relative(realRoot, realpathSync(dir))
+      if (!rel || rel.startsWith("..")) return
+    } else {
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+    }
+    const gi = join(dir, ".gitignore")
+    if (!existsSync(gi)) {
+      try {
+        const gfd = openSync(gi, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600)
+        try { writeFileSync(gfd, "trace.jsonl\ntrace.meta.json\nflow-server.json\ndashboard-server.json\nflow-server.lock\n", "utf8") } finally { closeSync(gfd) }
+      } catch {}
+    }
+    const file = join(dir, "trace.jsonl")
+    if (existsSync(file)) {
+      const fst = lstatSync(file)
+      if (fst.isSymbolicLink() || !fst.isFile()) return
+    }
     const now = new Date().toISOString()
     const record = {
       id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
@@ -43,10 +81,10 @@ function appendTrace(project, event) {
       where: {
         host: "opencode",
         agent: event.agent || "main",
-        project: basename(project) || "project",
+        project: basename(root) || "project",
         cwd: ".",
         files: (event.files || []).map((f) => {
-          const rel = relative(project, resolve(project, f))
+          const rel = relative(root, resolve(root, f))
           return rel && !rel.startsWith("..") ? rel.replace(/\\/g, "/") : f
         }),
         command: redactQuick(event.command || "", 240),
@@ -54,7 +92,8 @@ function appendTrace(project, event) {
       when: { startedAt: now, endedAt: now, durationMs: null },
       why: { trigger: event.trigger || "hook", reason: redactQuick(event.reason || "", 240), ruleIds: [] },
     }
-    appendFileSync(join(dir, "trace.jsonl"), JSON.stringify(record) + "\n", "utf8")
+    const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW || 0), 0o600)
+    try { writeFileSync(fd, JSON.stringify(record) + "\n", "utf8") } finally { closeSync(fd) }
   } catch {
     // Trace recording is strictly fail-open.
   }
@@ -177,20 +216,26 @@ export default {
         event.system.push({ type: "text", text: notice.stdout.trim() })
       }
 
-      try {
-        const infoPath = join(projectDir(ctx), ".moskills", "flow-server.json")
-        if (existsSync(infoPath)) {
+      for (const [fileName, mode] of [["flow-server.json", "trace"], ["dashboard-server.json", "dashboard"]]) {
+        try {
+          const infoPath = join(projectDir(ctx), ".moskills", fileName)
+          if (!existsSync(infoPath)) continue
+          const st = lstatSync(infoPath)
+          if (st.isSymbolicLink() || !st.isFile()) continue
           const info = JSON.parse(readFileSync(infoPath, "utf8"))
-          if (info && Number.isInteger(info.pid) && typeof info.flowUrl === "string") {
-            process.kill(info.pid, 0)
-            event.system.push({
-              type: "text",
-              text: `moskills Live Flow is running at ${info.flowUrl}${info.dashboardUrl ? ` (Dashboard: ${info.dashboardUrl})` : ""}. Share this URL with the user to watch agent & moskills steps live.`,
-            })
-          }
+          if (!info || info.mode !== mode || !Number.isInteger(info.pid) || info.pid <= 1) continue
+          if (!Number.isInteger(info.port) || info.port < 1 || info.port > 65535) continue
+          process.kill(info.pid, 0)
+          const flowUrl = mode === "dashboard" ? `http://127.0.0.1:${info.port}/flow` : `http://127.0.0.1:${info.port}/`
+          const dashNote = mode === "dashboard" ? ` (Dashboard: http://127.0.0.1:${info.port}/)` : ""
+          event.system.push({
+            type: "text",
+            text: `moskills Live Flow is running at ${flowUrl}${dashNote}. Share this URL with the user to watch agent & moskills steps live.`,
+          })
+          break
+        } catch {
+          // fail open
         }
-      } catch {
-        // fail open
       }
     })
 

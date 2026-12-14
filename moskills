@@ -430,6 +430,11 @@ ensure_gitignore() { # $1 = target — keep local install details out of git
   gitignore_entry "$1" '.claude/hooks/moskills-root'
   gitignore_entry "$1" '.moskills/runs/'
   gitignore_entry "$1" '.moskills/scratch/'
+  gitignore_entry "$1" '.moskills/trace.jsonl'
+  gitignore_entry "$1" '.moskills/trace.meta.json'
+  gitignore_entry "$1" '.moskills/flow-server.json'
+  gitignore_entry "$1" '.moskills/dashboard-server.json'
+  gitignore_entry "$1" '.moskills/flow-server.lock'
 }
 
 record_install_root() { # $1 = target — where this install's lib/commit-gate.cjs lives
