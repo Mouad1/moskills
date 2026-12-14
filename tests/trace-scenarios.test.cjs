@@ -759,4 +759,26 @@ test('Scenario 10: Round 3 council regressions (quoted shell headers, DB_DSN, >5
   fs.writeFileSync(path.join(outside, 'runs', 'leak', 'events.ndjson'), JSON.stringify({ type: 'RUN_INITIALIZED', timestamp: new Date().toISOString(), data: { goal: 'leaked' } }) + '\n');
   fs.symlinkSync(outside, path.join(symProj, '.moskills'));
   assert.deepEqual(readRunStateEvents(symProj), [], 'symlinked .moskills must not be traversed');
+
+  // 6. Round 4 polish: multi-word quoted header, >256-char URL password, empty-user redis URL, unclosed `${` speed, and symlinked run.json
+  const longUrlPass = 'UrlPassChunk_'.repeat(30); // 390 chars > 256
+  const multiHdr = redactText(`curl -H "X-Api-Key: part1 part2" https://u:${longUrlPass}@host.local redis://:redisSecret99@cache.local`, 0);
+  assert.doesNotMatch(multiHdr, /part1/);
+  assert.doesNotMatch(multiHdr, /part2/);
+  assert.doesNotMatch(multiHdr, /UrlPassChunk_/);
+  assert.doesNotMatch(multiHdr, /redisSecret99/);
+
+  const unclosedStart = Date.now();
+  redactText('KEY=${a '.repeat(8000), 0);
+  assert.ok(Date.now() - unclosedStart < 100, 'unclosed ${ stays linear time');
+
+  const symRunProj = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc10-runsym-'));
+  t.after(() => fs.rmSync(symRunProj, { recursive: true, force: true }));
+  const extRunJson = path.join(outside, 'ext-run.json');
+  fs.writeFileSync(extRunJson, JSON.stringify({ id: 'r-sym', goal: 'EXTERNAL_SECRET_GOAL', tasks: [] }));
+  fs.mkdirSync(path.join(symRunProj, '.moskills', 'runs', 'r-sym'), { recursive: true });
+  fs.symlinkSync(extRunJson, path.join(symRunProj, '.moskills', 'runs', 'r-sym', 'run.json'));
+  const { discoverVisualTools } = require('../lib/trace-server.cjs');
+  const visSym = discoverVisualTools(symRunProj);
+  assert.doesNotMatch(JSON.stringify(visSym), /EXTERNAL_SECRET_GOAL/, 'symlinked run.json must not be read by discoverVisualTools');
 });

@@ -12,9 +12,10 @@ const crypto = require('node:crypto');
 const MAX_TRACE_BYTES = 4 * 1024 * 1024;
 const TRIM_KEEP_BYTES = 2 * 1024 * 1024;
 const PEM_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g;
-const URL_CREDS_RE = /(^|[\s'"`({[=,])([a-z][a-z0-9+.-]{0,15}:\/\/[^\s/:@'"`]{1,128}):([^\s/@'"`]{1,256})@([^\s/'"`]{1,256})/gi;
+const URL_CREDS_RE = /(^|[\s'"`({[=,])([a-z][a-z0-9+.-]{0,15}:\/\/[^\s/:@'"`]{0,128}):([^\s/@'"`]+)@([^\s/'"`]+)/gi;
 const SENSITIVE_KEY_RE = /(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i;
-const KV_SECRET_RE = /(^|[\s{,;([`"'.])(["']?)([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|DSN))\2(\s*[:=]\s*)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\$\{[^}\r\n]+\}|\[REDACTED:[^\]]+\]|[^\s'"`,;}\]]+))/gi;
+const QUOTED_HEADER_RE = /(^|[\s=,(])(?:"([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN))(\s*:\s*)([^"\r\n]+)"|'([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN))(\s*:\s*)([^'\r\n]+)')/gi;
+const KV_SECRET_RE = /(^|[\s{,;([`"'.])(["']?)([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|DSN))\2(\s*[:=]\s*)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|(\$\{[^}\r\n]{1,256}\}|\[REDACTED:[^\]]+\]|[^\s'"`,;}\]]+))/gi;
 const LOCAL_GI_LINES = ['trace.jsonl', 'trace.meta.json', 'flow-server.json', 'dashboard-server.json', '*.lock', '*.tmp.*'];
 
 function isExplicitPlaceholder(value) {
@@ -58,6 +59,15 @@ function redactQuick(text, maxLen = 240) {
     .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, '[REDACTED:slack-token]')
     .replace(/\b((?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{8,})\b/gi, (m, sc, tok) => (isExplicitPlaceholder(tok) ? m : `${sc}[REDACTED:auth]`))
     .replace(URL_CREDS_RE, (m, lead, pre, pass, host) => (isExplicitPlaceholder(pass) ? m : `${lead}${pre}:[REDACTED:url-creds]@${host}`))
+    .replace(QUOTED_HEADER_RE, (full, lead, dk, dsep, dv, sk, ssep, sv) => {
+      const isDq = dk !== undefined;
+      const k = isDq ? dk : sk;
+      const sep = isDq ? dsep : ssep;
+      const val = isDq ? dv : sv;
+      if (isExplicitPlaceholder(val)) return full;
+      const q = isDq ? '"' : "'";
+      return `${lead}${q}${k}${sep}[REDACTED:header-secret]${q}`;
+    })
     .replace(KV_SECRET_RE, (full, lead, kq, key, sep, dq, sq, bare) => {
       const val = dq !== undefined ? dq : (sq !== undefined ? sq : bare);
       if (isExplicitPlaceholder(val)) return full;
