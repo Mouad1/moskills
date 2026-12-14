@@ -10,6 +10,7 @@ Managed by moskills. Change this standard in the moskills repo, then run `moskil
 4. Inspect the current branch and working tree. Preserve existing changes; choose an appropriate branch for implementation according to project rules.
 5. Restate the requested outcome briefly. Route ordinary language to needed capabilities without asking the user to remember commands.
 6. For non-trivial work, record a plan, dependency order, and acceptance/gate criteria before implementation. Continue authorized work without adding approval stops for routine choices.
+7. Share the Live Flow URL when running. Otherwise offer `moskills trace start` to open live tracking and visual tools.
 
 ## During work
 

@@ -175,7 +175,7 @@ moskills ste-lint --glossary docs/glossary.md docs/*.md
 ## More docs
 
 - [Quick start](docs/quick-start.md), [command reference](docs/command-reference.md), [install guide](docs/install.md)
-- [Architecture](docs/architecture.md), [agent hosts](docs/hosts.md), [diagrams](docs/diagrams/README.md), [STE80 writing rules](docs/ste80.md)
+- [Architecture](docs/architecture.md), [agent hosts](docs/hosts.md), [Live Flow](docs/trace.md), [diagrams](docs/diagrams/README.md), [STE80 writing rules](docs/ste80.md)
 - [Trigger evals](docs/evals.md), [changelog](CHANGELOG.md), [roadmap](docs/roadmap.md)
 
 Do not push directly to the default branch. Push a branch and open a pull request. Run `npm test` before you do.
