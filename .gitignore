@@ -8,4 +8,6 @@ docs/superpowers/
 .moskills/flow-server.json
 .moskills/dashboard-server.json
 .moskills/flow-server.lock
+.moskills/trace.lock
+.moskills/*.tmp.*
 /evals/results/

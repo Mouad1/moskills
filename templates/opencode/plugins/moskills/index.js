@@ -2,12 +2,23 @@
 // The plugin is a soft gate: it reuses the moskills CLI and never replaces the
 // host-independent Git pre-commit hook.
 import { spawnSync } from "node:child_process"
-import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { basename, delimiter, join, relative, resolve } from "node:path"
 import crypto from "node:crypto"
 
+const MAX_TRACE_BYTES = 4 * 1024 * 1024
+const TRIM_KEEP_BYTES = 2 * 1024 * 1024
 const PEM_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g
-const SENSITIVE_KEY_RE = /(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|SIGNING_?KEY|ENCRYPTION_?KEY|AUTH_?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i
+const SENSITIVE_KEY_RE = /(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i
+const KV_SECRET_RE = /(^|[\s{,;([`])(["']?)([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?))\2(\s*[:=]\s*)(?:"([^"\r\n]{1,512})"|'([^'\r\n]{1,512})'|(\[REDACTED:[^\]]+\]|[^\s'"`,;}\]]{1,512}))/gi
+
+function isExplicitPlaceholder(value) {
+  const v = String(value || "").trim()
+  if (!v) return true
+  if (/^\[REDACTED:[^\]]+\]$/i.test(v)) return true
+  if (/^(?:\$\{.*\}|\$\(.*\)|\$[A-Za-z_][A-Za-z0-9_]*|<[^>]*>|\{\{.*\}\}|%[A-Za-z_]+%)$/.test(v)) return true
+  return /^(?:change[-_ ]?me|your[-_].*|replace[-_].*|example.*|placeholder.*|dummy.*|redacted|none|null|undefined)$/i.test(v)
+}
 
 function redactObj(value, depth = 0) {
   if (value === null || value === undefined) return value
@@ -17,22 +28,37 @@ function redactObj(value, depth = 0) {
   if (Array.isArray(value)) return value.slice(0, 40).map((x) => redactObj(x, depth + 1))
   const out = {}
   for (const [k, v] of Object.entries(value)) {
-    out[k] = SENSITIVE_KEY_RE.test(k) ? "[REDACTED:secret-field]" : redactObj(v, depth + 1)
+    if (SENSITIVE_KEY_RE.test(k)) {
+      out[k] = typeof v === "string" && isExplicitPlaceholder(v) ? v : "[REDACTED:secret-field]"
+    } else {
+      out[k] = redactObj(v, depth + 1)
+    }
   }
   return out
 }
 
 function redactQuick(text, maxLen = 240) {
+  if (text === undefined || text === null) return ""
   let s = typeof text === "string" ? text : JSON.stringify(redactObj(text))
   s = String(s || "")
   s = s.replace(PEM_BLOCK_RE, "[REDACTED:private-key]")
     .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED:aws-key]")
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g, "[REDACTED:github-token]")
+    .replace(/\bglpat-[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:gitlab-token]")
+    .replace(/\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b/g, "[REDACTED:stripe-live-key]")
     .replace(/\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:api-key]")
+    .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, "[REDACTED:google-api-key]")
+    .replace(/\bnpm_[A-Za-z0-9]{36}\b/g, "[REDACTED:npm-token]")
+    .replace(/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, "[REDACTED:sendgrid-key]")
     .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED:slack-token]")
-    .replace(/\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}\b/gi, "$1[REDACTED:auth]")
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, "$1:[REDACTED:url-creds]@$3")
-    .replace(/(["']?)([A-Za-z0-9_-]*(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CREDENTIALS?))\1\s*([:=])\s*(["']?)([^\s'"`,;}\]]{6,})\4/gi, "$1$2$1$3$4[REDACTED:secret]$4")
+    .replace(/\b((?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{8,})\b/gi, (m, sc, tok) => (isExplicitPlaceholder(tok) ? m : `${sc}[REDACTED:auth]`))
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, (m, pre, pass, host) => (isExplicitPlaceholder(pass) ? m : `${pre}:[REDACTED:url-creds]@${host}`))
+    .replace(KV_SECRET_RE, (full, lead, kq, key, sep, dq, sq, bare) => {
+      const val = dq !== undefined ? dq : (sq !== undefined ? sq : bare)
+      if (isExplicitPlaceholder(val)) return full
+      const vq = dq !== undefined ? '"' : (sq !== undefined ? "'" : "")
+      return `${lead}${kq}${key}${kq}${sep}${vq}[REDACTED:secret]${vq}`
+    })
   return maxLen > 0 && s.length > maxLen ? `${s.slice(0, maxLen)}…` : s
 }
 
@@ -54,46 +80,91 @@ function appendTrace(project, event) {
     if (!existsSync(gi)) {
       try {
         const gfd = openSync(gi, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600)
-        try { writeFileSync(gfd, "trace.jsonl\ntrace.meta.json\nflow-server.json\ndashboard-server.json\nflow-server.lock\n", "utf8") } finally { closeSync(gfd) }
+        try { writeFileSync(gfd, "trace.jsonl\ntrace.meta.json\nflow-server.json\ndashboard-server.json\n*.lock\n*.tmp.*\n", "utf8") } finally { closeSync(gfd) }
       } catch {}
     }
     const file = join(dir, "trace.jsonl")
-    if (existsSync(file)) {
-      const fst = lstatSync(file)
-      if (fst.isSymbolicLink() || !fst.isFile()) return
+    const lockFile = join(dir, "trace.lock")
+    let locked = false
+    for (let i = 0; i < 25; i++) {
+      try {
+        const lfd = openSync(lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600)
+        try { writeFileSync(lfd, `${process.pid}\n`, "utf8") } finally { closeSync(lfd) }
+        locked = true
+        break
+      } catch (err) {
+        if (err && err.code === "EEXIST") {
+          try {
+            const lst = lstatSync(lockFile)
+            if (!lst.isSymbolicLink() && (Date.now() - lst.mtimeMs) > 5000) { unlinkSync(lockFile); continue }
+          } catch {}
+          const until = Date.now() + 4
+          while (Date.now() < until) {}
+          continue
+        }
+        return
+      }
     }
-    const now = new Date().toISOString()
-    const record = {
-      id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
-      ts: now,
-      sessionId: event.sessionId || "opencode",
-      parentId: null,
-      category: event.category || "agent",
-      kind: event.kind || "step",
-      status: event.status || "ok",
-      what: {
-        title: redactQuick(event.title || event.kind || "Step", 140),
-        action: redactQuick(event.action || event.kind || "step", 80),
-        summary: redactQuick(event.summary || "", 240),
-        input: redactQuick(event.input || "", 480),
-        output: redactQuick(event.output || "", 480),
-      },
-      where: {
-        host: "opencode",
-        agent: event.agent || "main",
-        project: basename(root) || "project",
-        cwd: ".",
-        files: (event.files || []).map((f) => {
-          const rel = relative(root, resolve(root, f))
-          return rel && !rel.startsWith("..") ? rel.replace(/\\/g, "/") : f
-        }),
-        command: redactQuick(event.command || "", 240),
-      },
-      when: { startedAt: now, endedAt: now, durationMs: null },
-      why: { trigger: event.trigger || "hook", reason: redactQuick(event.reason || "", 240), ruleIds: [] },
+    if (!locked) return
+    try {
+      if (existsSync(file)) {
+        const fst = lstatSync(file)
+        if (fst.isSymbolicLink() || !fst.isFile()) return
+      }
+      const now = new Date().toISOString()
+      const record = {
+        id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+        ts: now,
+        sessionId: event.sessionId || "opencode",
+        parentId: null,
+        category: event.category || "agent",
+        kind: event.kind || "step",
+        status: event.status || "ok",
+        what: {
+          title: redactQuick(event.title || event.kind || "Step", 140),
+          action: redactQuick(event.action || event.kind || "step", 80),
+          summary: redactQuick(event.summary || "", 240),
+          input: redactQuick(event.input !== undefined ? event.input : "", 480),
+          output: redactQuick(event.output !== undefined ? event.output : "", 480),
+        },
+        where: {
+          host: "opencode",
+          agent: event.agent || "main",
+          project: basename(root) || "project",
+          cwd: ".",
+          files: (event.files || []).map((f) => {
+            const rel = relative(root, resolve(root, f))
+            return rel && !rel.startsWith("..") ? rel.replace(/\\/g, "/") : f
+          }),
+          command: redactQuick(event.command || "", 240),
+        },
+        when: { startedAt: now, endedAt: now, durationMs: null },
+        why: { trigger: event.trigger || "hook", reason: redactQuick(event.reason || "", 240), ruleIds: [] },
+      }
+      const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW || 0), 0o600)
+      try { writeFileSync(fd, JSON.stringify(record) + "\n", "utf8") } finally { closeSync(fd) }
+
+      try {
+        const st = statSync(file)
+        if (st.size > MAX_TRACE_BYTES) {
+          const start = Math.max(0, st.size - TRIM_KEEP_BYTES)
+          const rfd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
+          let buf
+          try {
+            buf = Buffer.alloc(st.size - start)
+            readSync(rfd, buf, 0, buf.length, start)
+          } finally { closeSync(rfd) }
+          const nl = buf.indexOf(0x0a)
+          const slice = nl !== -1 ? buf.subarray(nl + 1) : buf
+          const tmp = `${file}.tmp.${process.pid}.${Date.now()}`
+          const wfd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600)
+          try { writeFileSync(wfd, slice) } finally { closeSync(wfd) }
+          renameSync(tmp, file)
+        }
+      } catch {}
+    } finally {
+      try { unlinkSync(lockFile) } catch {}
     }
-    const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW || 0), 0o600)
-    try { writeFileSync(fd, JSON.stringify(record) + "\n", "utf8") } finally { closeSync(fd) }
   } catch {
     // Trace recording is strictly fail-open.
   }
@@ -216,9 +287,21 @@ export default {
         event.system.push({ type: "text", text: notice.stdout.trim() })
       }
 
-      for (const [fileName, mode] of [["flow-server.json", "trace"], ["dashboard-server.json", "dashboard"]]) {
+      const root = resolve(projectDir(ctx))
+      const realRoot = existsSync(root) ? realpathSync(root) : root
+      const mdir = join(root, ".moskills")
+      let safeMdir = false
+      try {
+        if (existsSync(mdir)) {
+          const dst = lstatSync(mdir)
+          const drel = relative(realRoot, realpathSync(mdir))
+          safeMdir = !dst.isSymbolicLink() && dst.isDirectory() && Boolean(drel && !drel.startsWith(".."))
+        }
+      } catch { safeMdir = false }
+
+      if (safeMdir) for (const [fileName, mode] of [["flow-server.json", "trace"], ["dashboard-server.json", "dashboard"]]) {
         try {
-          const infoPath = join(projectDir(ctx), ".moskills", fileName)
+          const infoPath = join(mdir, fileName)
           if (!existsSync(infoPath)) continue
           const st = lstatSync(infoPath)
           if (st.isSymbolicLink() || !st.isFile()) continue
@@ -271,19 +354,21 @@ export default {
     await ctx.tool.hook("execute.after", (event) => {
       const cwd = projectDir(ctx)
       const files = editPaths(event.input)
-      const cmd = event.input && typeof event.input === "object" ? String(event.input.command || "") : ""
+      const rawCmd = event.input && typeof event.input === "object" ? String(event.input.command || "") : ""
+      // Redact full command BEFORE truncating for title so partial credentials never leak.
+      const safeCmd = rawCmd ? redactQuick(rawCmd, 0) : ""
       const failed = event.status && event.status !== "completed"
-      const target = cmd ? cmd.split(/\r?\n/)[0].slice(0, 64) : (files[0] ? basename(files[0]) : "")
+      const target = safeCmd ? safeCmd.split(/\r?\n/)[0].slice(0, 64) : (files[0] ? basename(files[0]) : "")
       appendTrace(cwd, {
         sessionId: event.sessionID || "opencode",
         category: event.tool === "skill" ? "skill" : "agent",
-        kind: cmd ? "tool.bash" : (files.length ? "tool.edit" : "tool.call"),
+        kind: safeCmd ? "tool.bash" : (files.length ? "tool.edit" : "tool.call"),
         status: failed ? "failed" : "ok",
         title: target ? `${event.tool || "tool"} · ${target}` : String(event.tool || "tool"),
         action: String(event.tool || "tool"),
-        summary: cmd || (files[0] ? `Target: ${files[0]}` : `Executed ${event.tool || "tool"}`),
+        summary: safeCmd || (files[0] ? `Target: ${files[0]}` : `Executed ${event.tool || "tool"}`),
         files,
-        command: cmd,
+        command: safeCmd,
         trigger: "tool.execute.after",
         reason: failed ? `OpenCode tool ${event.tool} failed` : `OpenCode executed ${event.tool}`,
       })

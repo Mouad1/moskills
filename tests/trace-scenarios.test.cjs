@@ -600,3 +600,95 @@ test('Scenario 8: execute shipped FLOW_JS in VM to verify zoom-at-cursor, negati
   assert.ok(Math.abs(worldAfter.x - worldBefore.x) < 0.05, 'actual FLOW_JS anchors world X under cursor');
   assert.ok(Math.abs(worldAfter.y - worldBefore.y) < 0.05, 'actual FLOW_JS anchors world Y under cursor');
 });
+
+test('Scenario 9: Round 2 council regressions (linear redaction speed, short/quoted/hyphenated secrets, Antigravity edit content omission, mismatched callId isolation, run-id causal isolation, symlinked parent dir containment)', async (t) => {
+  const { redactText } = require('../lib/trace.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc9-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc9-out-'));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  // 1. Linear redaction performance on 32 KiB uninterrupted string (must stay < 50ms, not quadratic)
+  const t0 = Date.now();
+  const huge = 'a'.repeat(32768);
+  redactText(huge, 0);
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 100, `redaction must be linear time on 32 KiB string (took ${elapsed}ms)`);
+
+  // 2. Short passwords, quoted spaces, hyphenated headers, and no double-bracket artifact
+  const fakeKey = 'sk-' + 'ant-' + 'api03-1234567890abcdefghijklmnopqrstuvwxyz';
+  const redacted = redactText(`pass=abc1 DB_PASSWORD="correct horse battery staple" X-Api-Key: abcd1234efgh5678 ANTHROPIC_API_KEY=${fakeKey}`, 0);
+  assert.doesNotMatch(redacted, /abc1/);
+  assert.doesNotMatch(redacted, /correct horse battery staple/);
+  assert.doesNotMatch(redacted, /abcd1234efgh5678/);
+  assert.doesNotMatch(redacted, /sk-ant-api03/);
+  assert.doesNotMatch(redacted, /\]\]/, 'no double-bracket leftover');
+
+  // 3. Antigravity write_to_file on .env NEVER writes raw CodeContent or Stripe key, and redacts nested cookies/auth
+  const stripeFake = 'sk_' + 'live_' + '51H0123456789abcdefghijKL';
+  spawnSync(process.execPath, [AGY_HOOK, 'trace-pre-tool-use'], {
+    cwd: dir,
+    input: JSON.stringify({
+      cwd: dir,
+      conversationId: 'agy-r2',
+      toolCall: {
+        id: 'w1',
+        name: 'write_to_file',
+        args: {
+          TargetFile: path.join(dir, '.env'),
+          CodeContent: `DATABASE_PASS=hunter2hunter2\nSTRIPE=${stripeFake}\n`,
+        },
+      },
+    }),
+    encoding: 'utf8',
+  });
+  spawnSync(process.execPath, [AGY_HOOK, 'trace-pre-tool-use'], {
+    cwd: dir,
+    input: JSON.stringify({
+      cwd: dir,
+      conversationId: 'agy-r2',
+      toolCall: {
+        id: 'c1',
+        name: 'custom_http',
+        args: { headers: { cookie: 'sid=topSecretCookie99', authorization: 'Basic dXNlcjpwYXNz' } },
+      },
+    }),
+    encoding: 'utf8',
+  });
+  const agyRaw = fs.readFileSync(traceFilePath(dir), 'utf8');
+  assert.doesNotMatch(agyRaw, /hunter2hunter2/);
+  assert.doesNotMatch(agyRaw, /51H0123456789/);
+  assert.doesNotMatch(agyRaw, /topSecretCookie99/);
+  assert.doesNotMatch(agyRaw, /dXNlcjpwYXNz/);
+
+  // 4. Mismatched explicit toolCallId must NOT close another running call with identical command
+  const events = [
+    { id: 'a1', ts: '2026-12-14T12:00:00.000Z', sessionId: 's1', toolCallId: 'id-1', phase: 'start', category: 'agent', kind: 'tool.bash', status: 'running', what: { title: 'Bash · echo hi', action: 'Bash' }, where: { host: 'claude-code', command: 'echo hi' }, when: { startedAt: '2026-12-14T12:00:00.000Z' }, why: { trigger: 'PreToolUse' } },
+    { id: 'a2', ts: '2026-12-14T12:00:01.000Z', sessionId: 's1', toolCallId: 'id-2', phase: 'end', category: 'agent', kind: 'tool.bash', status: 'ok', what: { title: 'Bash · echo hi', action: 'Bash' }, where: { host: 'claude-code', command: 'echo hi' }, when: { startedAt: '2026-12-14T12:00:01.000Z', endedAt: '2026-12-14T12:00:01.000Z' }, why: { trigger: 'PostToolUse' } },
+  ];
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc9b-'));
+  t.after(() => fs.rmSync(dir2, { recursive: true, force: true }));
+  for (const e of events) recordTraceEvent(dir2, e);
+  const resEvents = readTraceEvents(dir2);
+  assert.equal(resEvents.length, 2, 'mismatched explicit call IDs must stay separate');
+  assert.equal(resEvents[0].status, 'running');
+
+  // 5. Run-state event for run `two` must NOT attach to a Bash command for run `one`
+  const g = buildFlowGraph([
+    { id: 'b1', ts: '2026-12-14T12:00:00.000Z', sessionId: 's1', category: 'agent', kind: 'tool.bash', status: 'ok', what: { title: 'Bash · run-state', action: 'Bash' }, where: { host: 'claude-code', command: 'moskills run-state check --id one' }, when: { startedAt: '2026-12-14T12:00:00.000Z' }, why: { trigger: 'PostToolUse' } },
+    { id: 'r2', ts: '2026-12-14T12:00:01.000Z', sessionId: 'run:two', category: 'run-state', kind: 'run.check_executed', status: 'ok', what: { title: 'Check passed', action: 'CHECK_EXECUTED' }, where: { host: 'cli', runId: 'two' }, when: { startedAt: '2026-12-14T12:00:01.000Z' }, why: { trigger: 'run-state' } },
+  ]);
+  const r2Node = g.nodes.find((n) => n.id === 'r2');
+  assert.equal(r2Node.parentId, null, 'run:two must stay on its own lane instead of attaching to run one');
+
+  // 6. Symlinked artifact parent directory (docs/diagrams -> outside) MUST be rejected by sendStaticSafe
+  fs.writeFileSync(path.join(outside, 'leak.svg'), '<svg/>');
+  fs.mkdirSync(path.join(dir2, 'docs'), { recursive: true });
+  fs.symlinkSync(outside, path.join(dir2, 'docs', 'diagrams'));
+  const srv = await startTraceServer({ targetDir: dir2, port: 0 });
+  t.after(() => srv.close());
+  const leakResp = await req(srv.port, { pathname: '/api/visuals/diagrams/leak.svg' });
+  assert.equal(leakResp.status, 404, 'symlinked docs/diagrams directory must be refused');
+});

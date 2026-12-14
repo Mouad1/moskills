@@ -5,12 +5,23 @@
 // and PostToolUse; never replaces the host-independent Git pre-commit hook.
 // Fails open on missing CLI or bad JSON (per Antigravity hooks.json contract).
 const { spawnSync } = require('node:child_process');
-const { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } = require('node:fs');
+const { accessSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } = require('node:fs');
 const { basename, delimiter, join, relative, resolve } = require('node:path');
 const crypto = require('node:crypto');
 
+const MAX_TRACE_BYTES = 4 * 1024 * 1024;
+const TRIM_KEEP_BYTES = 2 * 1024 * 1024;
 const PEM_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g;
-const SENSITIVE_KEY_RE = /(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|SIGNING_?KEY|ENCRYPTION_?KEY|AUTH_?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i;
+const SENSITIVE_KEY_RE = /(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|AUTHORIZATION|COOKIE|DSN)$/i;
+const KV_SECRET_RE = /(^|[\s{,;([`])(["']?)([A-Za-z0-9_-]{0,40}(?:SECRET(?:[_-]?KEY)?|TOKEN|PASSWORD|PASSWD|PASS|PWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|SIGNING[_-]?KEY|ENCRYPTION[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?))\2(\s*[:=]\s*)(?:"([^"\r\n]{1,512})"|'([^'\r\n]{1,512})'|(\[REDACTED:[^\]]+\]|[^\s'"`,;}\]]{1,512}))/gi;
+
+function isExplicitPlaceholder(value) {
+  const v = String(value || '').trim();
+  if (!v) return true;
+  if (/^\[REDACTED:[^\]]+\]$/i.test(v)) return true;
+  if (/^(?:\$\{.*\}|\$\(.*\)|\$[A-Za-z_][A-Za-z0-9_]*|<[^>]*>|\{\{.*\}\}|%[A-Za-z_]+%)$/.test(v)) return true;
+  return /^(?:change[-_ ]?me|your[-_].*|replace[-_].*|example.*|placeholder.*|dummy.*|redacted|none|null|undefined)$/i.test(v);
+}
 
 function redactObj(value, depth = 0) {
   if (value === null || value === undefined) return value;
@@ -20,22 +31,37 @@ function redactObj(value, depth = 0) {
   if (Array.isArray(value)) return value.slice(0, 40).map((x) => redactObj(x, depth + 1));
   const out = {};
   for (const [k, v] of Object.entries(value)) {
-    out[k] = SENSITIVE_KEY_RE.test(k) ? '[REDACTED:secret-field]' : redactObj(v, depth + 1);
+    if (SENSITIVE_KEY_RE.test(k)) {
+      out[k] = typeof v === 'string' && isExplicitPlaceholder(v) ? v : '[REDACTED:secret-field]';
+    } else {
+      out[k] = redactObj(v, depth + 1);
+    }
   }
   return out;
 }
 
 function redactQuick(text, maxLen = 240) {
+  if (text === undefined || text === null) return '';
   let s = typeof text === 'string' ? text : JSON.stringify(redactObj(text));
   s = String(s || '');
   s = s.replace(PEM_BLOCK_RE, '[REDACTED:private-key]')
     .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED:aws-key]')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g, '[REDACTED:github-token]')
+    .replace(/\bglpat-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED:gitlab-token]')
+    .replace(/\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b/g, '[REDACTED:stripe-live-key]')
     .replace(/\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, '[REDACTED:api-key]')
+    .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED:google-api-key]')
+    .replace(/\bnpm_[A-Za-z0-9]{36}\b/g, '[REDACTED:npm-token]')
+    .replace(/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, '[REDACTED:sendgrid-key]')
     .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, '[REDACTED:slack-token]')
-    .replace(/\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{8,}\b/gi, '$1[REDACTED:auth]')
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, '$1:[REDACTED:url-creds]@$3')
-    .replace(/(["']?)([A-Za-z0-9_-]*(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|PWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CREDENTIALS?))\1\s*([:=])\s*(["']?)([^\s'"`,;}\]]{6,})\4/gi, '$1$2$1$3$4[REDACTED:secret]$4');
+    .replace(/\b((?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{8,})\b/gi, (m, sc, tok) => (isExplicitPlaceholder(tok) ? m : `${sc}[REDACTED:auth]`))
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, (m, pre, pass, host) => (isExplicitPlaceholder(pass) ? m : `${pre}:[REDACTED:url-creds]@${host}`))
+    .replace(KV_SECRET_RE, (full, lead, kq, key, sep, dq, sq, bare) => {
+      const val = dq !== undefined ? dq : (sq !== undefined ? sq : bare);
+      if (isExplicitPlaceholder(val)) return full;
+      const vq = dq !== undefined ? '"' : (sq !== undefined ? "'" : '');
+      return `${lead}${kq}${key}${kq}${sep}${vq}[REDACTED:secret]${vq}`;
+    });
   return maxLen > 0 && s.length > maxLen ? `${s.slice(0, maxLen)}…` : s;
 }
 
@@ -57,48 +83,93 @@ function appendTrace(project, event) {
     if (!existsSync(gi)) {
       try {
         const gfd = openSync(gi, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600);
-        try { writeFileSync(gfd, 'trace.jsonl\ntrace.meta.json\nflow-server.json\ndashboard-server.json\nflow-server.lock\n', 'utf8'); } finally { closeSync(gfd); }
+        try { writeFileSync(gfd, 'trace.jsonl\ntrace.meta.json\nflow-server.json\ndashboard-server.json\n*.lock\n*.tmp.*\n', 'utf8'); } finally { closeSync(gfd); }
       } catch {}
     }
     const file = join(dir, 'trace.jsonl');
-    if (existsSync(file)) {
-      const fst = lstatSync(file);
-      if (fst.isSymbolicLink() || !fst.isFile()) return;
+    const lockFile = join(dir, 'trace.lock');
+    let locked = false;
+    for (let i = 0; i < 25; i++) {
+      try {
+        const lfd = openSync(lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600);
+        try { writeFileSync(lfd, `${process.pid}\n`, 'utf8'); } finally { closeSync(lfd); }
+        locked = true;
+        break;
+      } catch (err) {
+        if (err && err.code === 'EEXIST') {
+          try {
+            const lst = lstatSync(lockFile);
+            if (!lst.isSymbolicLink() && (Date.now() - lst.mtimeMs) > 5000) { unlinkSync(lockFile); continue; }
+          } catch {}
+          const until = Date.now() + 4;
+          while (Date.now() < until) {}
+          continue;
+        }
+        return;
+      }
     }
-    const now = new Date().toISOString();
-    const record = {
-      id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
-      ts: now,
-      sessionId: event.sessionId || 'antigravity',
-      parentId: null,
-      toolCallId: event.toolCallId || null,
-      phase: event.phase || null,
-      category: event.category || 'agent',
-      kind: event.kind || 'step',
-      status: event.status || 'ok',
-      what: {
-        title: redactQuick(event.title || event.kind || 'Step', 140),
-        action: redactQuick(event.action || event.kind || 'step', 80),
-        summary: redactQuick(event.summary || '', 240),
-        input: redactQuick(event.input || '', 480),
-        output: redactQuick(event.output || '', 480),
-      },
-      where: {
-        host: 'antigravity',
-        agent: event.agent || 'main',
-        project: basename(root) || 'project',
-        cwd: '.',
-        files: (event.files || []).map((f) => {
-          const rel = relative(root, resolve(root, f));
-          return rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : f;
-        }),
-        command: redactQuick(event.command || '', 240),
-      },
-      when: { startedAt: now, endedAt: event.status === 'running' ? null : now, durationMs: null },
-      why: { trigger: event.trigger || 'hook', reason: redactQuick(event.reason || '', 240), ruleIds: [] },
-    };
-    const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW || 0), 0o600);
-    try { writeFileSync(fd, JSON.stringify(record) + '\n', 'utf8'); } finally { closeSync(fd); }
+    if (!locked) return;
+    try {
+      if (existsSync(file)) {
+        const fst = lstatSync(file);
+        if (fst.isSymbolicLink() || !fst.isFile()) return;
+      }
+      const now = new Date().toISOString();
+      const record = {
+        id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+        ts: now,
+        sessionId: event.sessionId || 'antigravity',
+        parentId: null,
+        toolCallId: event.toolCallId || null,
+        phase: event.phase || null,
+        category: event.category || 'agent',
+        kind: event.kind || 'step',
+        status: event.status || 'ok',
+        what: {
+          title: redactQuick(event.title || event.kind || 'Step', 140),
+          action: redactQuick(event.action || event.kind || 'step', 80),
+          summary: redactQuick(event.summary || '', 240),
+          input: redactQuick(event.input !== undefined ? event.input : '', 480),
+          output: redactQuick(event.output !== undefined ? event.output : '', 480),
+        },
+        where: {
+          host: 'antigravity',
+          agent: event.agent || 'main',
+          project: basename(root) || 'project',
+          cwd: '.',
+          files: (event.files || []).map((f) => {
+            const rel = relative(root, resolve(root, f));
+            return rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : f;
+          }),
+          command: redactQuick(event.command || '', 240),
+        },
+        when: { startedAt: now, endedAt: event.status === 'running' ? null : now, durationMs: null },
+        why: { trigger: event.trigger || 'hook', reason: redactQuick(event.reason || '', 240), ruleIds: [] },
+      };
+      const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW || 0), 0o600);
+      try { writeFileSync(fd, JSON.stringify(record) + '\n', 'utf8'); } finally { closeSync(fd); }
+
+      try {
+        const st = statSync(file);
+        if (st.size > MAX_TRACE_BYTES) {
+          const start = Math.max(0, st.size - TRIM_KEEP_BYTES);
+          const rfd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+          let buf;
+          try {
+            buf = Buffer.alloc(st.size - start);
+            readSync(rfd, buf, 0, buf.length, start);
+          } finally { closeSync(rfd); }
+          const nl = buf.indexOf(0x0a);
+          const slice = nl !== -1 ? buf.subarray(nl + 1) : buf;
+          const tmp = `${file}.tmp.${process.pid}.${Date.now()}`;
+          const wfd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0), 0o600);
+          try { writeFileSync(wfd, slice); } finally { closeSync(wfd); }
+          renameSync(tmp, file);
+        }
+      } catch {}
+    } finally {
+      try { unlinkSync(lockFile); } catch {}
+    }
   } catch {
     // Trace recording is strictly fail-open.
   }
@@ -187,16 +258,27 @@ function injectSteps(messages) {
 }
 
 function liveFlowMessage(project) {
+  const root = resolve(project);
+  const realRoot = existsSync(root) ? realpathSync(root) : root;
+  const moskillsDir = join(root, '.moskills');
+  try {
+    if (!existsSync(moskillsDir)) return '';
+    const dst = lstatSync(moskillsDir);
+    if (dst.isSymbolicLink() || !dst.isDirectory()) return '';
+    const drel = relative(realRoot, realpathSync(moskillsDir));
+    if (!drel || drel.startsWith('..')) return '';
+  } catch { return ''; }
+
   for (const [fileName, mode] of [['flow-server.json', 'trace'], ['dashboard-server.json', 'dashboard']]) {
     try {
-      const file = join(project, '.moskills', fileName);
+      const file = join(moskillsDir, fileName);
       if (!existsSync(file)) continue;
       const st = lstatSync(file);
       if (st.isSymbolicLink() || !st.isFile()) continue;
       const data = JSON.parse(readFileSync(file, 'utf8'));
       if (!data || data.mode !== mode || !Number.isInteger(data.pid) || data.pid <= 1) continue;
       if (!Number.isInteger(data.port) || data.port < 1 || data.port > 65535) continue;
-      process.kill(data.pid, 0); // throws on dead PID or EPERM (not owned by us)
+      process.kill(data.pid, 0);
       const flowUrl = mode === 'dashboard' ? `http://127.0.0.1:${data.port}/flow` : `http://127.0.0.1:${data.port}/`;
       const dashNote = mode === 'dashboard' ? ` (Dashboard: http://127.0.0.1:${data.port}/)` : '';
       return `moskills Live Flow is running at ${flowUrl}${dashNote}. Share this URL with the user to watch agent & moskills steps live.`;
@@ -296,6 +378,16 @@ function handlePostToolUse(payload) {
   return {};
 }
 
+function summarizeEditInput(args, files) {
+  const a = (args && typeof args === 'object') ? args : {};
+  const out = { file: files[0] || '' };
+  for (const key of ['Content', 'CodeContent', 'content', 'Replacement', 'new_string']) {
+    if (typeof a[key] === 'string') out.bytes = a[key].length;
+  }
+  if (Array.isArray(a.Edits)) out.editCount = a.Edits.length;
+  return out;
+}
+
 function traceToolEvent(payload, phase) {
   const project = projectDir(payload);
   const sid = payload.conversationId || payload.sessionId || 'antigravity';
@@ -305,8 +397,14 @@ function traceToolEvent(payload, phase) {
   const files = editPathsFromPayload(payload);
   const hasErr = Boolean(payload && payload.error);
   const isSubagent = name === 'invoke_subagent' || name === 'delegate_task';
-  const kind = command ? 'tool.bash' : (files.length ? (/read/i.test(name) ? 'tool.read' : 'tool.edit') : (isSubagent ? 'agent.subagent' : 'tool.call'));
-  const target = command ? command.split(/\r?\n/)[0].slice(0, 64) : (files[0] ? basename(files[0]) : '');
+  const isEdit = /edit|write|replace|patch|create/i.test(name);
+  const isRead = /read|grep|glob|find|search|view|list/i.test(name);
+  const kind = command ? 'tool.bash' : (isEdit ? 'tool.edit' : (isRead ? 'tool.read' : (isSubagent ? 'agent.subagent' : 'tool.call')));
+  // Redact full command BEFORE truncating for title so partial credentials never leak.
+  const safeCmd = command ? redactQuick(command, 0) : '';
+  const target = safeCmd ? safeCmd.split(/\r?\n/)[0].slice(0, 64) : (files[0] ? basename(files[0]) : '');
+  // Never store raw file contents for edits; pass structured args object to redactQuick (not raw JSON.stringify).
+  const safeInput = isEdit ? summarizeEditInput(tc.args, files) : (safeCmd || (tc.args && typeof tc.args === 'object' ? tc.args : ''));
   appendTrace(project, {
     sessionId: sid,
     toolCallId: tc.id || null,
@@ -316,11 +414,11 @@ function traceToolEvent(payload, phase) {
     status: phase === 'start' ? 'running' : (hasErr ? 'failed' : 'ok'),
     title: target ? `${name} · ${target}` : name,
     action: name,
-    summary: command || (files[0] ? `Target: ${files[0]}` : `Tool ${name}`),
-    input: command || (tc.args ? JSON.stringify(tc.args) : ''),
+    summary: safeCmd || (files[0] ? `Target: ${files[0]}` : `Tool ${name}`),
+    input: safeInput,
     output: phase === 'end' ? (payload.error ? String(payload.error) : '') : '',
     files,
-    command,
+    command: safeCmd,
     trigger: phase === 'start' ? 'PreToolUse' : 'PostToolUse',
     reason: phase === 'start' ? `Agent started ${name}` : (hasErr ? `${name} failed` : `Agent finished ${name}`),
   });
