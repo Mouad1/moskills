@@ -769,7 +769,7 @@ test('Scenario 10: Round 3 council regressions (quoted shell headers, DB_DSN, >5
   assert.doesNotMatch(multiHdr, /redisSecret99/);
 
   const unclosedStart = Date.now();
-  redactText('KEY=${a '.repeat(8000), 0);
+  redactText('API_KEY=${a '.repeat(8000), 0);
   assert.ok(Date.now() - unclosedStart < 100, 'unclosed ${ stays linear time');
 
   const symRunProj = fs.mkdtempSync(path.join(os.tmpdir(), 'moskills-sc10-runsym-'));
