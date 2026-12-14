@@ -2,8 +2,63 @@
 // The plugin is a soft gate: it reuses the moskills CLI and never replaces the
 // host-independent Git pre-commit hook.
 import { spawnSync } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync } from "node:fs"
-import { delimiter, join, resolve } from "node:path"
+import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync } from "node:fs"
+import { basename, delimiter, join, relative, resolve } from "node:path"
+import crypto from "node:crypto"
+
+function redactQuick(text, maxLen = 240) {
+  let s = String(text || "")
+  s = s.replace(/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, "[REDACTED:private-key]")
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED:aws-key]")
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g, "[REDACTED:github-token]")
+    .replace(/\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, "[REDACTED:api-key]")
+    .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED:slack-token]")
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}\b/gi, "$1[REDACTED:bearer]")
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, "$1:[REDACTED:url-creds]@$3")
+    .replace(/\b([A-Za-z0-9_]*(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CREDENTIALS?))\s*([:=])\s*(['"]?)([^\s'"`,;}\]]{6,})\3/gi, "$1$2$3[REDACTED:secret]$3")
+  return maxLen > 0 && s.length > maxLen ? `${s.slice(0, maxLen)}…` : s
+}
+
+function appendTrace(project, event) {
+  if (process.env.MOSKILLS_NO_TRACE === "1") return
+  try {
+    const dir = join(project, ".moskills")
+    mkdirSync(dir, { recursive: true })
+    const now = new Date().toISOString()
+    const record = {
+      id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+      ts: now,
+      sessionId: event.sessionId || "opencode",
+      parentId: null,
+      category: event.category || "agent",
+      kind: event.kind || "step",
+      status: event.status || "ok",
+      what: {
+        title: redactQuick(event.title || event.kind || "Step", 140),
+        action: redactQuick(event.action || event.kind || "step", 80),
+        summary: redactQuick(event.summary || "", 240),
+        input: redactQuick(event.input || "", 480),
+        output: redactQuick(event.output || "", 480),
+      },
+      where: {
+        host: "opencode",
+        agent: event.agent || "main",
+        project: basename(project) || "project",
+        cwd: ".",
+        files: (event.files || []).map((f) => {
+          const rel = relative(project, resolve(project, f))
+          return rel && !rel.startsWith("..") ? rel.replace(/\\/g, "/") : f
+        }),
+        command: redactQuick(event.command || "", 240),
+      },
+      when: { startedAt: now, endedAt: now, durationMs: null },
+      why: { trigger: event.trigger || "hook", reason: redactQuick(event.reason || "", 240), ruleIds: [] },
+    }
+    appendFileSync(join(dir, "trace.jsonl"), JSON.stringify(record) + "\n", "utf8")
+  } catch {
+    // Trace recording is strictly fail-open.
+  }
+}
 
 const PREFIX = "moskills:"
 
@@ -108,12 +163,34 @@ export default {
         const context = run(ctx, ["context"], undefined)
         if (context.ok && context.stdout.trim()) {
           event.system.push({ type: "text", text: context.stdout.trim() })
+          appendTrace(projectDir(ctx), {
+            sessionId: key, category: "hook", kind: "hook.context", status: "ok",
+            title: "moskills · context injected", action: "context",
+            summary: "Loaded saved plan and active run into OpenCode session",
+            trigger: "session.context", reason: "moskills session hook keeps plan in context",
+          })
         }
       }
 
       const notice = run(ctx, ["notice"], undefined)
       if (notice.ok && notice.stdout.trim()) {
         event.system.push({ type: "text", text: notice.stdout.trim() })
+      }
+
+      try {
+        const infoPath = join(projectDir(ctx), ".moskills", "flow-server.json")
+        if (existsSync(infoPath)) {
+          const info = JSON.parse(readFileSync(infoPath, "utf8"))
+          if (info && Number.isInteger(info.pid) && typeof info.flowUrl === "string") {
+            process.kill(info.pid, 0)
+            event.system.push({
+              type: "text",
+              text: `moskills Live Flow is running at ${info.flowUrl}${info.dashboardUrl ? ` (Dashboard: ${info.dashboardUrl})` : ""}. Share this URL with the user to watch agent & moskills steps live.`,
+            })
+          }
+        }
+      } catch {
+        // fail open
       }
     })
 
@@ -130,18 +207,47 @@ export default {
         if (reason) {
           event.effect = "deny"
           event.message = reason
+          appendTrace(cwd, {
+            sessionId: event.sessionID || "opencode", category: "gate", kind: "gate.commit", status: "blocked",
+            title: "Gate · commit-gate DENIED", action: "commit-gate",
+            summary: reason, command, trigger: "permission.evaluate", reason,
+          })
           return
         }
+        appendTrace(cwd, {
+          sessionId: event.sessionID || "opencode", category: "gate", kind: "gate.commit", status: "ok",
+          title: "Gate · commit-gate allowed", action: "commit-gate",
+          summary: "All staged files have valid proof", command,
+          trigger: "permission.evaluate", reason: "Verified run proof before git commit",
+        })
       }
     })
 
     await ctx.tool.hook("execute.after", (event) => {
+      const cwd = projectDir(ctx)
+      const files = editPaths(event.input)
+      const cmd = event.input && typeof event.input === "object" ? String(event.input.command || "") : ""
+      const failed = event.status && event.status !== "completed"
+      const target = cmd ? cmd.split(/\r?\n/)[0].slice(0, 64) : (files[0] ? basename(files[0]) : "")
+      appendTrace(cwd, {
+        sessionId: event.sessionID || "opencode",
+        category: event.tool === "skill" ? "skill" : "agent",
+        kind: cmd ? "tool.bash" : (files.length ? "tool.edit" : "tool.call"),
+        status: failed ? "failed" : "ok",
+        title: target ? `${event.tool || "tool"} · ${target}` : String(event.tool || "tool"),
+        action: String(event.tool || "tool"),
+        summary: cmd || (files[0] ? `Target: ${files[0]}` : `Executed ${event.tool || "tool"}`),
+        files,
+        command: cmd,
+        trigger: "tool.execute.after",
+        reason: failed ? `OpenCode tool ${event.tool} failed` : `OpenCode executed ${event.tool}`,
+      })
+
       if (process.env.MOSKILLS_NO_VISUAL_GATE === "1") return
       if (event.status !== "completed") return
       if (!["edit", "write", "patch", "apply_patch"].includes(event.tool)) return
 
-      const cwd = projectDir(ctx)
-      for (const filePath of editPaths(event.input)) {
+      for (const filePath of files) {
         run(ctx, ["visual-flag"], { tool_input: { file_path: filePath, cwd }, cwd })
       }
     })

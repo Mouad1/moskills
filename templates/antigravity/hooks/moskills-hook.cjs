@@ -5,8 +5,65 @@
 // and PostToolUse; never replaces the host-independent Git pre-commit hook.
 // Fails open on missing CLI or bad JSON (per Antigravity hooks.json contract).
 const { spawnSync } = require('node:child_process');
-const { accessSync, constants, existsSync, readFileSync } = require('node:fs');
-const { delimiter, join, resolve } = require('node:path');
+const { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync } = require('node:fs');
+const { basename, delimiter, join, relative, resolve } = require('node:path');
+const crypto = require('node:crypto');
+
+function redactQuick(text, maxLen = 240) {
+  let s = String(text || '');
+  s = s.replace(/-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, '[REDACTED:private-key]')
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED:aws-key]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g, '[REDACTED:github-token]')
+    .replace(/\bsk-(?:ant-|proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, '[REDACTED:api-key]')
+    .replace(/\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, '[REDACTED:slack-token]')
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}\b/gi, '$1[REDACTED:bearer]')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@'"`]+):([^\s/@'"`]+)@([^\s/'"`]+)/gi, '$1:[REDACTED:url-creds]@$3')
+    .replace(/\b([A-Za-z0-9_]*(?:SECRET(?:_?KEY)?|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|AUTH_?KEY|CREDENTIALS?))\s*([:=])\s*(['"]?)([^\s'"`,;}\]]{6,})\3/gi, '$1$2$3[REDACTED:secret]$3');
+  return maxLen > 0 && s.length > maxLen ? `${s.slice(0, maxLen)}…` : s;
+}
+
+function appendTrace(project, event) {
+  if (process.env.MOSKILLS_NO_TRACE === '1') return;
+  try {
+    const dir = join(project, '.moskills');
+    mkdirSync(dir, { recursive: true });
+    const now = new Date().toISOString();
+    const record = {
+      id: `tr_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+      ts: now,
+      sessionId: event.sessionId || 'antigravity',
+      parentId: null,
+      toolCallId: event.toolCallId || null,
+      phase: event.phase || null,
+      category: event.category || 'agent',
+      kind: event.kind || 'step',
+      status: event.status || 'ok',
+      what: {
+        title: redactQuick(event.title || event.kind || 'Step', 140),
+        action: redactQuick(event.action || event.kind || 'step', 80),
+        summary: redactQuick(event.summary || '', 240),
+        input: redactQuick(event.input || '', 480),
+        output: redactQuick(event.output || '', 480),
+      },
+      where: {
+        host: 'antigravity',
+        agent: event.agent || 'main',
+        project: basename(project) || 'project',
+        cwd: '.',
+        files: (event.files || []).map((f) => {
+          const rel = relative(project, resolve(project, f));
+          return rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : f;
+        }),
+        command: redactQuick(event.command || '', 240),
+      },
+      when: { startedAt: now, endedAt: event.status === 'running' ? null : now, durationMs: null },
+      why: { trigger: event.trigger || 'hook', reason: redactQuick(event.reason || '', 240), ruleIds: [] },
+    };
+    appendFileSync(join(dir, 'trace.jsonl'), JSON.stringify(record) + '\n', 'utf8');
+  } catch {
+    // Trace recording is strictly fail-open.
+  }
+}
 
 function projectDir(payload) {
   if (payload && typeof payload.cwd === 'string' && payload.cwd) return payload.cwd;
@@ -90,23 +147,62 @@ function injectSteps(messages) {
   };
 }
 
+function liveFlowMessage(project) {
+  try {
+    const file = join(project, '.moskills', 'flow-server.json');
+    if (!existsSync(file)) return '';
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    if (!data || !Number.isInteger(data.pid) || typeof data.flowUrl !== 'string') return '';
+    process.kill(data.pid, 0);
+    return `moskills Live Flow is running at ${data.flowUrl}${data.dashboardUrl ? ` (Dashboard: ${data.dashboardUrl})` : ''}. Share this URL with the user to watch agent & moskills steps live.`;
+  } catch {
+    return '';
+  }
+}
+
 function handleSessionStart(payload) {
   const project = projectDir(payload);
+  const sid = payload.conversationId || payload.sessionId || 'antigravity';
+  appendTrace(project, {
+    sessionId: sid, category: 'hook', kind: 'session.start', status: 'info',
+    title: 'Session started (antigravity)', action: 'SessionStart',
+    summary: 'Antigravity session initialized', trigger: 'SessionStart',
+    reason: 'Antigravity SessionStart hook triggered',
+  });
   const messages = [];
   if (process.env.MOSKILLS_NO_CONTEXT !== '1') {
     const ctx = runCli(project, ['context', '--target', project]);
-    if (ctx.ok && ctx.stdout.trim()) messages.push(ctx.stdout.trim());
+    if (ctx.ok && ctx.stdout.trim()) {
+      messages.push(ctx.stdout.trim());
+      appendTrace(project, {
+        sessionId: sid, category: 'hook', kind: 'hook.context', status: 'ok',
+        title: 'moskills · context injected', action: 'context',
+        summary: 'Injected saved plan and active run context', trigger: 'SessionStart',
+        reason: 'moskills keeps scope and next step loaded at session start',
+      });
+    }
   }
   const notice = runCli(project, ['notice', '--target', project]);
   if (notice.ok && notice.stdout.trim()) messages.push(notice.stdout.trim());
+  const flowMsg = liveFlowMessage(project);
+  if (flowMsg) messages.push(flowMsg);
   return injectSteps(messages);
 }
 
 function handlePreInvocation(payload) {
   if (process.env.MOSKILLS_NO_CONTEXT === '1') return {};
   const project = projectDir(payload);
+  const sid = payload.conversationId || payload.sessionId || 'antigravity';
   const ctx = runCli(project, ['context', '--target', project]);
-  if (ctx.ok && ctx.stdout.trim()) return injectSteps([ctx.stdout.trim()]);
+  if (ctx.ok && ctx.stdout.trim()) {
+    appendTrace(project, {
+      sessionId: sid, category: 'hook', kind: 'hook.context', status: 'ok',
+      title: 'moskills · context refreshed', action: 'PreInvocation',
+      summary: 'Re-injected saved plan and active run before agent turn', trigger: 'PreInvocation',
+      reason: 'moskills PreInvocation hook keeps active plan fresh',
+    });
+    return injectSteps([ctx.stdout.trim()]);
+  }
   return {};
 }
 
@@ -153,6 +249,36 @@ function handlePostToolUse(payload) {
   return {};
 }
 
+function traceToolEvent(payload, phase) {
+  const project = projectDir(payload);
+  const sid = payload.conversationId || payload.sessionId || 'antigravity';
+  const tc = (payload && payload.toolCall) || {};
+  const name = String(tc.name || 'tool');
+  const command = commandFromPayload(payload);
+  const files = editPathsFromPayload(payload);
+  const hasErr = Boolean(payload && payload.error);
+  const isSubagent = name === 'invoke_subagent' || name === 'delegate_task';
+  const kind = command ? 'tool.bash' : (files.length ? (/read/i.test(name) ? 'tool.read' : 'tool.edit') : (isSubagent ? 'agent.subagent' : 'tool.call'));
+  const target = command ? command.split(/\r?\n/)[0].slice(0, 64) : (files[0] ? basename(files[0]) : '');
+  appendTrace(project, {
+    sessionId: sid,
+    toolCallId: tc.id || null,
+    phase,
+    category: 'agent',
+    kind,
+    status: phase === 'start' ? 'running' : (hasErr ? 'failed' : 'ok'),
+    title: target ? `${name} · ${target}` : name,
+    action: name,
+    summary: command || (files[0] ? `Target: ${files[0]}` : `Tool ${name}`),
+    input: command || (tc.args ? JSON.stringify(tc.args) : ''),
+    output: phase === 'end' ? (payload.error ? String(payload.error) : '') : '',
+    files,
+    command,
+    trigger: phase === 'start' ? 'PreToolUse' : 'PostToolUse',
+    reason: phase === 'start' ? `Agent started ${name}` : (hasErr ? `${name} failed` : `Agent finished ${name}`),
+  });
+}
+
 function dispatch(event, raw) {
   let payload = {};
   if (raw && raw.trim()) {
@@ -162,6 +288,8 @@ function dispatch(event, raw) {
   if (event === 'pre-invocation') return handlePreInvocation(payload);
   if (event === 'pre-tool-use') return handlePreToolUse(payload);
   if (event === 'post-tool-use') return handlePostToolUse(payload);
+  if (event === 'trace-pre-tool-use') { traceToolEvent(payload, 'start'); return { decision: 'allow' }; }
+  if (event === 'trace-post-tool-use') { traceToolEvent(payload, 'end'); return {}; }
   return {};
 }
 

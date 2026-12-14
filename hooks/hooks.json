@@ -14,6 +14,10 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" context --event SessionStart --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" trace hook --host claude-code --event SessionStart --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
           }
         ]
       }
@@ -24,6 +28,10 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" context --event UserPromptSubmit --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" trace hook --host claude-code --event UserPromptSubmit --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
           }
         ]
       }
@@ -38,6 +46,15 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" trace hook --host claude-code --event PreToolUse --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -47,6 +64,25 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" visual-flag"
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" trace hook --host claude-code --event PostToolUse --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/moskills\" trace hook --host claude-code --event Stop --target \"${CLAUDE_PROJECT_DIR:-.}\" 2>/dev/null || true"
           }
         ]
       }

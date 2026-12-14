@@ -42,8 +42,10 @@ test('moskills dashboard: core + extra panels, prints a localhost URL', async (t
     setTimeout(() => reject(new Error(`no URL printed: ${out}`)), 10000);
   });
   const m = JSON.parse((await get(port, '/api/panels')).body);
-  assert.deepEqual(m.panels.map((p) => p.id).sort(), ['hello', 'run-state']);
+  assert.deepEqual(m.panels.map((p) => p.id).sort(), ['hello', 'run-state', 'trace-summary']);
   assert.equal((await get(port, '/api/panels/hello')).status, 200);
+  assert.equal((await get(port, '/api/panels/trace-summary')).status, 200);
+  assert.equal((await get(port, '/flow')).status, 200);
 });
 
 test('moskills dashboard --help documents the options', async () => {

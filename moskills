@@ -111,6 +111,9 @@ Commands:
                                             MOSKILLS_NO_SECRET_SCAN=1.
   dashboard [--panels <dir>]... [--port <n>] Local dashboard of plug-in panels
                                             (127.0.0.1 only). Run: moskills dashboard --help
+  trace   [--port <n>|hook|emit|list|clear|demo]
+                                            Realtime n8n-style Flow webview of agent
+                                            and moskills steps (127.0.0.1 only).
 
 Other agents (Antigravity, Codex, OpenCode):
   setup   [--yes]        Guided first run: link agents, replace old copies,
@@ -1349,6 +1352,7 @@ $next"
     empty='moskills: .claude/STATE.md and tasks/todo.md are empty. For non-trivial work, record the agreed scope and plan there and checkpoint at each milestone.'
     [ -z "$ask" ] || empty="$empty
 $ask"
+    trace_context_step 'empty notes reminder'
     context_json "$empty"
     return 0
   fi
@@ -1358,10 +1362,29 @@ $run"; else lines="$lines$run"; fi
     lines="$lines
 No run yet: once the plan is approved, start one so checks become proof: $cli run-state init --goal \"<goal>\" --scope <files> --tasks \"<t1>,<t2>\""
   fi
+  trace_context_step 'saved plan and active run injected'
   [ -n "$EVENT" ] || { printf '%s\n' "$lines"; return 0; }
   [ -z "$ask" ] || lines="$lines
 $ask"
   context_json "$(printf 'moskills saved plan (advisory notes; run lines mirror the active run). "Is the module done?", "is X done?", and "can we ship?" go to the gatekeeper skill. "resume", "pick up where we left off", and "continue from last session" go to the handoff skill. Do not answer those from these lines alone:\n%s' "$lines")"
+}
+
+# Fail-open trace record for cmd_context.
+trace_context_step() {
+  [ "${MOSKILLS_NO_TRACE:-0}" = 1 ] && return 0
+  [ "${has_node:-0}" -eq 1 ] || return 0
+  [ -f "$SCRIPT_DIR/lib/trace-cli.cjs" ] || return 0
+  node "$SCRIPT_DIR/lib/trace-cli.cjs" emit \
+    --target "$TARGET" \
+    --category hook \
+    --kind hook.context \
+    --status ok \
+    --title "moskills · context (${EVENT:-manual})" \
+    --summary "$1" \
+    --trigger "${EVENT:-context}" \
+    --why "Injected moskills saved plan, run state, and routing into agent context" \
+    --host claude-code \
+    --agent moskills >/dev/null 2>&1 || true
 }
 
 # Print Claude Code hook JSON with $1 as additionalContext for $EVENT.
@@ -1467,6 +1490,9 @@ case "$CMD" in
     exec node "$SCRIPT_DIR/lib/visual-flag.cjs" "$@" ;;
   design) exec node "$SCRIPT_DIR/lib/design-system.cjs" "$@" ;;
   dashboard) exec node "$SCRIPT_DIR/lib/panel-host-cli.cjs" "$@" ;;
+  trace)
+    command -v node >/dev/null 2>&1 || exit 0
+    exec node "$SCRIPT_DIR/lib/trace-cli.cjs" "$@" ;;
   ste-lint) exec node "$SCRIPT_DIR/lib/ste-lint.cjs" "$@" ;;
   release-notes) exec node "$SCRIPT_DIR/lib/release-notes.cjs" "$@" ;;
   secret-scan) exec node "$SCRIPT_DIR/lib/secret-scan.cjs" "$@" ;;
