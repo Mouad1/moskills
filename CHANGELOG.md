@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.13.0
+
 ### Added
 
 - **Each checkout gets its managed files without a person (`moskills sync --local`).** A project can keep `.claude/` and `.agents/` out of git. Before, the managed files then existed only in the checkout where `init` or `sync` ran, and a new worktree had none. The new mode installs or updates the managed files that git ignores in one checkout. Two triggers run it:
@@ -9,6 +11,8 @@
   - A new Git `post-checkout` hook runs it at `git worktree add`, when the checkout has `.moskills.json` and no managed files.
 
   It writes only paths that git ignores. It never changes `.moskills.json`, `CLAUDE.md`, `AGENTS.md`, `.gitignore` or another tracked file, and it never creates `.claude/settings.local.json`. It keeps a managed file that you edited, never replaces newer files with older ones, runs no file of the project, and never fails. `MOSKILLS_NO_AUTOSYNC=1` turns both triggers off. The version in `.moskills.json` still changes only by a plain `moskills sync` and a commit. Details: "Several checkouts and worktrees" in `docs/install.md`; decision: `docs/specs/2026-12-16-automatic-local-sync.md`.
+- **Native Antigravity adapter (#128):** `moskills init --antigravity` (or `sync --antigravity`) installs the standard as Antigravity rules in `.agents/rules/moskills-*.md`, the project skills in `.agents/skills/`, and the managed `AGENTS.md` block. It also writes `.agents/hooks.json` with a hook script that has no dependencies. The hook adds `context` and `notice` at session start, lets `commit-gate` deny a shell `git commit`, and runs `visual-flag` after a UI edit. It implies `--agents` and saves `"antigravity": true` in `.moskills.json`. `--no-antigravity-hooks` keeps rules and skills without `hooks.json`. `moskills link`, `unlink` and `status` also find the Antigravity folders of T3 Code. `moskills doctor` names Antigravity in its soft-lock report. Details: `docs/hosts.md`.
+- **Live Flow view (#129):** `moskills trace` opens a local page (127.0.0.1 only) that shows each agent step and each moskills hook, skill, gate and proof as it happens, with what, where, when and why. The steps are saved in `.moskills/trace.jsonl`, with secrets removed before the write. The same view is at `/flow` in `moskills dashboard`. Claude Code, OpenCode and Antigravity record the steps through their hooks; `MOSKILLS_NO_TRACE=1` turns the record off. Details: `docs/trace.md`.
 - **`moskills doctor` reports the other worktrees.** In a clone with more than one checkout, it prints one `worktrees:` line with counts. One more line names each other checkout that has no `.moskills.json`, no managed files, or files of another version. These lines do not change its exit code. A new `local sync:` line says which triggers are on.
 
 ### Changed
