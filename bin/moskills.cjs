@@ -22,6 +22,7 @@ const help = `moskills — structured agent work, short answers.
   moskills init     Set up this project for Claude Code, Codex, OpenCode and compatible agents.
   moskills doctor   Check installed files and project readiness.
   moskills sync     Update project setup; preserve personal edits.
+  moskills sync --local  Install or update only the files of this checkout that git ignores.
   moskills version  Show installed version.
   moskills version-check  Compare local, remote and published versions (--release <v>).
   moskills status   Show five advisory saved-note lines; --verbose adds install details.
@@ -38,7 +39,7 @@ const help = `moskills — structured agent work, short answers.
   moskills trace [--port <n>]  Realtime n8n-style Flow webview of agent and moskills steps.
   moskills plugin-autoupdate [--check]  Configure or inspect Claude plugin updates.
 
-Options: --target <path>, --with-hooks, --force, --verbose.
+Options: --target <path>, --no-hooks (install no Git hook), --force, --verbose.
          --agents adds .agents/skills; --opencode adds native OpenCode V2
          commands and a soft-gate plugin (implies --agents).
          --no-opencode-plugin keeps the commands but skips that plugin.
@@ -72,7 +73,9 @@ if (!['init', 'sync', 'doctor', 'notice', 'version', 'version-check', 'status', 
   process.stderr.write(`moskills: unknown command '${command}'. Run moskills --help.\n`);
   process.exit(1);
 }
-if (['init', 'sync'].includes(command) && !args.includes('--agents')) args.push('--agents');
+// sync --local changes no tracked file, so it takes no option to save and prints its own line.
+const localSync = command === 'sync' && args.includes('--local');
+if (['init', 'sync'].includes(command) && !localSync && !args.includes('--agents')) args.push('--agents');
 const shell = findShell();
 if (!shell) {
   process.stderr.write(NO_SHELL);
@@ -95,7 +98,7 @@ if (result.error) {
   process.exit(1);
 }
 if (result.stderr) process.stderr.write(result.stderr);
-if (verbose || result.status !== 0 || !['init', 'sync'].includes(command)) {
+if (verbose || localSync || result.status !== 0 || !['init', 'sync'].includes(command)) {
   if (result.stdout) process.stdout.write(result.stdout);
 } else {
   const warnings = result.stdout.split('\n').filter(line => /^WARN:/.test(line));

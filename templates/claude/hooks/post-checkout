@@ -1,0 +1,27 @@
+#!/usr/bin/env sh
+# moskills:hook post-checkout
+# Written by moskills; `moskills sync` replaces it. A checkout that has
+# .moskills.json and no managed files gets them (moskills sync --local), so a
+# new worktree is ready before a session starts. This hook never fails and
+# never stops a checkout. Off with MOSKILLS_NO_AUTOSYNC=1.
+
+[ "${3:-1}" = 1 ] || exit 0
+[ "${MOSKILLS_NO_AUTOSYNC:-0}" = 1 ] && exit 0
+[ -f .moskills.json ] || exit 0
+[ -f .claude/standard/.manifest.sum ] && exit 0
+
+run_install() { # $1 = folder of a moskills install
+  [ -n "$1" ] && [ -f "$1/moskills" ] || return 1
+  sh "$1/moskills" sync --local --target . >&2 || true
+  exit 0
+}
+
+run_install "${MOSKILLS_ROOT:-}"
+common=$(git rev-parse --git-common-dir 2>/dev/null || true)
+if [ -f "$common/moskills-root" ]; then
+  run_install "$(sed -n '1p' "$common/moskills-root" | tr -d '\r')"
+fi
+if command -v moskills >/dev/null 2>&1; then
+  moskills sync --local --target . >&2 || true
+fi
+exit 0

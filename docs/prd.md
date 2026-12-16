@@ -33,6 +33,7 @@
 2. Build a task → check through `run-state wrap` → commit proposed; commit refused if proof is stale (MSK-002, MSK-005).
 3. UI edit → visual proof or user look (MSK-007) → `/gatekeeper` → `run-state accept` → `run-state done` (MSK-003).
 4. Install or upgrade: `moskills init` / `sync` never overwrite project-owned files and restore managed ones (MSK-001, MSK-009).
+5. New worktree or plugin update → moskills installs or updates the managed files that git ignores (MSK-029 to MSK-034). Tracked files change only by `moskills sync`.
 
 ## Constraints
 
@@ -50,3 +51,4 @@
 | --- | --- | --- | --- |
 | 2026-11-05 | Created | PRD and rules register shipped in 0.9.0; moskills uses them on itself | MSK-001 to MSK-010 |
 | 2026-12-02 | The session-start hook adds one `Next step:` line for the saved state, when moskills does the stages next to an enabled superpowers; the evals measure which pack leads in a project with saved state and after a compaction | In an initialised project, superpowers ran every stage; see `docs/specs/2026-12-02-moskills-leads.md` | MSK-024 to MSK-028 (draft) |
+| 2026-12-16 | Each checkout of a project gets its managed files without a person: `moskills notice` and a Git post-checkout hook run a local sync that writes only paths that git ignores; the Git pre-commit hook runs the guard of the install, so it works in every worktree | A project with 9 worktrees and an ignored `.claude/` had the managed files in one checkout, and the shared hook refused commits in the others; see `docs/specs/2026-12-16-automatic-local-sync.md` | MSK-029 to MSK-044 |

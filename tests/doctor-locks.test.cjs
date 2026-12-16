@@ -71,7 +71,10 @@ test('runs exist and the commit gate is not hard: doctor fails', () => {
 
 test('hook cannot find the proof check: missing', () => {
   const dir = project('lost-root');
-  fs.writeFileSync(path.join(dir, '.claude/hooks/moskills-root'), path.join(scratch, 'nowhere') + '\n');
+  // the hook reads the path recorded for the clone; the guard of the checkout reads the other file
+  for (const f of ['.git/moskills-root', '.claude/hooks/moskills-root']) {
+    fs.writeFileSync(path.join(dir, f), path.join(scratch, 'nowhere') + '\n');
+  }
   const r = run(dir, ['doctor', '--target', dir], { ...NPM, PATH: '/usr/bin:/bin:' + path.dirname(process.execPath) });
   const c = lock(r.stdout, 'commit-proof');
   assert.equal(c.level, 'missing');

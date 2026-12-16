@@ -16,7 +16,7 @@ Semver policy:
 (including `.claude/CLAUDE.md` and `.claude/STATE.md`) with no `.moskills.json`, so
 `sync` and `doctor` do not recognise those projects. To move one over:
 
-1. Run `moskills init --target <project>` (add `--with-hooks` if you used it before).
+1. Run `moskills init --target <project>` (add `--no-hooks` if you want no Git hook).
    Existing files are kept; init adds the managed standard and `.moskills.json`.
 2. Copy anything you wrote in `.claude/CLAUDE.md` into the root `CLAUDE.md`
    (`Project constraints` section), then delete `.claude/CLAUDE.md`.

@@ -57,9 +57,14 @@ The skip flags match the CLI: `MOSKILLS_NO_CONTEXT=1`,
 - moskills never edits `opencode.json(c)`.
 - moskills does not copy skills into `.opencode/skills/`; OpenCode already reads
   `.agents/skills/`.
-- `--no-hooks` skips only the Git pre-commit wrapper.
+- `--no-hooks` skips only the two Git hooks (pre-commit and post-checkout).
 - `--no-opencode-plugin` installs commands and skills but skips the OpenCode
-  plugin. Only the Git hook then guards commits.
+  plugin. Only the Git hook then guards commits. The choice is saved as
+  `"opencode_plugin": false` in `.moskills.json`; `sync --opencode` removes it.
+- A project can keep `.opencode/` and `.agents/` out of git. Then a new worktree
+  gets these files from the Git post-checkout hook. Each session start updates
+  them: `moskills notice` runs `moskills sync --local`. See "Several checkouts
+  and worktrees" in `docs/install.md`.
 - `moskills link` adds `~/.config/opencode/skills/` when
   `~/.config/opencode` exists. `moskills unlink` removes only moskills links.
 
