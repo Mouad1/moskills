@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added
+
+- **Each checkout gets its managed files without a person (`moskills sync --local`).** A project can keep `.claude/` and `.agents/` out of git. Before, the managed files then existed only in the checkout where `init` or `sync` ran, and a new worktree had none. The new mode installs or updates the managed files that git ignores in one checkout. Two triggers run it:
+  - `moskills notice` runs it first, at session start. The Claude Code plugin, the OpenCode plugin, the Antigravity hook and the line in `AGENTS.md` call `notice`, so installed projects need no new file. After a plugin update, the next session start in each checkout updates its files.
+  - A new Git `post-checkout` hook runs it at `git worktree add`, when the checkout has `.moskills.json` and no managed files.
+
+  It writes only paths that git ignores. It never changes `.moskills.json`, `CLAUDE.md`, `AGENTS.md`, `.gitignore` or another tracked file, and it never creates `.claude/settings.local.json`. It keeps a managed file that you edited, never replaces newer files with older ones, runs no file of the project, and never fails. `MOSKILLS_NO_AUTOSYNC=1` turns both triggers off. The version in `.moskills.json` still changes only by a plain `moskills sync` and a commit. Details: "Several checkouts and worktrees" in `docs/install.md`; decision: `docs/specs/2026-12-16-automatic-local-sync.md`.
+- **`moskills doctor` reports the other worktrees.** In a clone with more than one checkout, it prints one `worktrees:` line with counts. One more line names each other checkout that has no `.moskills.json`, no managed files, or files of another version. These lines do not change its exit code. A new `local sync:` line says which triggers are on.
+
+### Changed
+
+- **The Git pre-commit hook works in every worktree.** All worktrees of a clone share one hook. The old hook ran `.claude/hooks/agent-guard.sh` of the checkout, and refused each commit in a worktree without that file. The new hook runs the guard of the moskills install. In a checkout without `.moskills.json` it checks nothing. When it cannot find the install, it prints one warning and lets the commit land; it refuses only when the checkout has runs. `moskills sync` and the local sync replace the old hook; `moskills doctor` fails on the old hook and names the fix. moskills never changes a hook that another tool wrote, and writes no hook when `core.hooksPath` names a folder outside `.git`.
+- **`moskills sync` installs the Git hooks.** Before, only `init` did. `sync` and the local sync now install the pre-commit and post-checkout hooks in a clone that has none.
+- **`--no-hooks` is saved.** `init --no-hooks` writes `"hooks": false` in `.moskills.json`, and no later step installs a hook; `init --with-hooks` removes the line. A project installed with `--no-hooks` on 0.12.1 or older has no such line: it gets the two hooks at its next session start or `sync`. To keep them out, add `"hooks": false` to its `.moskills.json`.
+- **`--no-opencode-plugin` and `--no-antigravity-hooks` are saved** as `"opencode_plugin": false` and `"antigravity_hooks": false`. Before, a later plain `sync` installed the part that the user left out. `sync --opencode` or `sync --antigravity` removes the line.
+- **The install path is recorded once for the clone**, in `.git/moskills-root`, so the Git hooks find the install from each worktree. `.claude/hooks/moskills-root` stays for the host plugins.
+- **`.claude/standard/.version`** holds the version of the managed files of a checkout. It can be newer than the version in `.moskills.json` after a local sync.
+
+### Fixed
+
+- **`/moskills-init` text:** it presented the Git hook as an option (`--with-hooks`). The CLI installs it by default; the text, the two project examples and `migrations/README.md` now say so and name `--no-hooks`.
+
 ## 0.12.1
 
 ### Fixed

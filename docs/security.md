@@ -40,7 +40,7 @@ The tests run through `run-state wrap`, so their proof goes stale when the code 
 
 ## 3. Secret check (`moskills secret-scan`)
 
-The Git pre-commit guard (`.claude/hooks/agent-guard.sh`) runs `secret-scan --staged` on the lines that the commit adds.
+The Git pre-commit guard (`agent-guard.sh`, run from the moskills install) runs `secret-scan --staged` on the lines that the commit adds. It runs in every worktree of the clone that has `.moskills.json`.
 
 - Built-in patterns always run. They find private keys and the key formats of the big providers (cloud, git hosts, payments, AI APIs).
 - They also find credentials in a URL and secret values in env files.

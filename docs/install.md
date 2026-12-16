@@ -43,13 +43,19 @@ version in `.moskills.json`.
 
 `.claude/STATE.md` is not on that ignore list, and the commit gate does not skip or refuse it. The file is the project's notes (goal, checkpoints, findings), so ignoring it would drop them from the repo and refusing it would block an ordinary checkpoint commit. The generated Run proof block inside the file is rewritten only when its text changes, and that text has no clock, so a prompt that does not change proof leaves the file untouched.
 
-In a Git repository, init installs the Git pre-commit hook. It is on by
-default and runs for every agent and for a `git commit` typed in a terminal.
-Pass `--no-hooks` to skip installing it:
+In a Git repository, init installs two Git hooks. They are on by default.
+The pre-commit hook runs for every agent and for a `git commit` typed in a
+terminal. The post-checkout hook gives a new worktree its managed files (see
+"Several checkouts and worktrees" below). Pass `--no-hooks` to install none.
+The choice is saved as `"hooks": false` in `.moskills.json`, so `sync` and the
+local sync keep it; `init --with-hooks` removes it:
 
 ```text
 sh "${CLAUDE_PLUGIN_ROOT}/moskills" init --target . --no-hooks
 ```
+
+moskills never changes a hook that another tool wrote, and it writes no hook
+when `core.hooksPath` names a folder outside `.git`.
 
 The hook blocks conflict markers and risky placeholder phrases in staged
 files. It also enforces the run-proof gate: when a run exists, a commit is
@@ -59,6 +65,63 @@ through without current proof is still recorded in the run, and an accepted
 result goes back to pending. Claude Code runs
 the same check before `git commit`; the git hook is what stops a terminal
 commit from bypassing it.
+
+## Several checkouts and worktrees
+
+All worktrees of a clone share one `.git/hooks/` folder. The pre-commit hook
+runs the guard of the moskills install, not a file of the checkout, so it works
+in each worktree:
+
+| Checkout | What the pre-commit hook does |
+| --- | --- |
+| No `.moskills.json` | Nothing. The branch does not use the standard. |
+| `.moskills.json`, install found | Runs the guard: conflict markers, blocked phrases, secrets, run proof. |
+| `.moskills.json`, install not found | Prints one warning and lets the commit land. It refuses only when the checkout has runs, because their proof cannot be checked. |
+
+The hook looks for the install in three places, in this order:
+
+1. `MOSKILLS_ROOT`;
+2. the path that `init` and `sync` record in `.git/moskills-root`, one file for the clone;
+3. `moskills` on `PATH`.
+
+It reads no path from a file of the checkout, so it runs no file of the project.
+
+A project can keep `.claude/` and `.agents/` out of git. Then the managed files
+exist only where moskills wrote them. The **local sync** gives each checkout
+its files, with no `init` or `sync` typed there:
+
+```sh
+moskills sync --local
+```
+
+- **At `git worktree add`:** the post-checkout hook runs it when the checkout
+  has `.moskills.json` and no managed files. This works for each agent and
+  each tool that makes a worktree.
+- **At session start:** `moskills notice` runs it first. The Claude Code
+  plugin, the OpenCode plugin, the Antigravity hook and the line in `AGENTS.md`
+  call `notice`. After a plugin update, the next session start in each checkout
+  updates its files.
+
+The local sync writes only paths that git ignores. It never changes
+`.moskills.json`, `CLAUDE.md`, `AGENTS.md`, `.gitignore` or any other tracked
+file, and it never creates `.claude/settings.local.json`. It keeps a managed
+file that you edited and says so. It never replaces newer files with older
+ones. It runs no file of the project. `MOSKILLS_NO_AUTOSYNC=1` turns both
+triggers off.
+
+It acts when git ignores `.claude/standard/.manifest.sum`. In a project that
+tracks the managed files, git brings them to each checkout and the local sync
+does nothing.
+
+The version in `.moskills.json` changes only by a plain `moskills sync` and a
+commit. Until that commit reaches a branch, `doctor` shows `OUTDATED` there
+and `CLAUDE.md` imports the old list of standard files. Run `moskills sync`
+once in one checkout, commit, and merge.
+
+`moskills doctor` prints a `local sync:` line. In a clone with more than one
+checkout it also prints a `worktrees:` line with counts. One more line names
+each other checkout that is not current. Those lines do not change its exit
+code.
 
 On npm 11, installing Claude Code skips its postinstall unless that package's
 scripts are allowed, so the `claude` binary never appears. Install it with:
@@ -173,7 +236,9 @@ To install commands without the plugin, add `--no-opencode-plugin`:
 moskills init --opencode --no-opencode-plugin
 ```
 
-`--no-hooks` is separate: it skips only the Git pre-commit wrapper. On a machine
+`--no-hooks` is separate: it skips only the two Git hooks. `--no-opencode-plugin`
+is saved as `"opencode_plugin": false` in `.moskills.json`, so a later `sync`
+and the local sync leave the plugin out; `sync --opencode` brings it back. On a machine
 with `~/.config/opencode`, `moskills link` also links the global skills into
 `~/.config/opencode/skills`; `moskills unlink` removes only moskills links.
 Start a new OpenCode session after `init` or `sync` so it loads the new commands
@@ -375,6 +440,8 @@ tasks/                  # seeded todo + lessons files, project-owned
 .git/
   hooks/
     pre-commit        # skipped with --no-hooks
+    post-checkout     # skipped with --no-hooks
+  moskills-root       # path of the moskills install, for the hooks
 ```
 
 ## Uninstall

@@ -429,7 +429,7 @@ If you approve restoring **all managed copies in this lab** from the installed p
 ```sh
 git init --template=
 git config --local core.hooksPath .git/hooks
-"$MOSKILLS" init --with-hooks
+"$MOSKILLS" init
 printf '%s\n' 'TODO: implement later' > guard-demo.txt
 git add guard-demo.txt
 sh .git/hooks/pre-commit

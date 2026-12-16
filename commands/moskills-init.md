@@ -9,10 +9,15 @@ Install the moskills standard into the current project by running the CLI bundle
 sh "${CLAUDE_PLUGIN_ROOT}/moskills" init --target .
 ```
 
-If the user wants the Git pre-commit guard (blocks conflict markers and risky placeholder phrases in staged files), add `--with-hooks`:
+In a Git repository, init installs two Git hooks by default:
+
+- `pre-commit` refuses a commit that has a conflict marker, a blocked placeholder phrase, a secret, or stale run proof. It runs the guard of the moskills install, so it works in every worktree. In a checkout without `.moskills.json` it checks nothing.
+- `post-checkout` gives a new worktree its managed files.
+
+If the user does not want these hooks, add `--no-hooks`. The choice is saved as `"hooks": false` in `.moskills.json`:
 
 ```bash
-sh "${CLAUDE_PLUGIN_ROOT}/moskills" init --target . --with-hooks
+sh "${CLAUDE_PLUGIN_ROOT}/moskills" init --target . --no-hooks
 ```
 
 If the project is also used with Antigravity, Codex or another agent that reads `AGENTS.md` (or an `AGENTS.md` already exists), add `--agents` so those agents get `.agents/skills/` and a managed `AGENTS.md` block:
@@ -38,5 +43,7 @@ sh "${CLAUDE_PLUGIN_ROOT}/moskills" doctor --target .
 ```
 
 4. Suggest committing: `git add -A && git commit -m "chore: install moskills standard"`.
+
+If the project keeps `.claude/` out of git, tell the user that each other checkout and worktree gets these files by itself. The post-checkout hook installs them at `git worktree add`. At session start, `moskills notice` runs `moskills sync --local`. Nobody runs init or sync in each checkout.
 
 Never edit files under `.claude/standard/`, `.claude/commands/`, or `.claude/skills/` — they are managed and overwritten by `/moskills-sync`.

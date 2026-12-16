@@ -84,13 +84,13 @@ Call the work done only after validation output has been observed and any remain
 
 ## Git pre-commit hook
 
-The Git pre-commit hook is installed by default in Git repositories. It runs for every agent and for a commit from the terminal. Pass `--no-hooks` to skip installing it. `MOSKILLS_NO_COMMIT_GATE=1` turns the proof check off. A commit it lets through without current proof is still recorded in the run, and an accepted result goes back to pending.
+The Git pre-commit hook is installed by default in Git repositories. It runs for every agent and for a commit from the terminal, in every worktree of the clone. Pass `--no-hooks` to skip installing it. `MOSKILLS_NO_COMMIT_GATE=1` turns the proof check off. A commit it lets through without current proof is still recorded in the run, and an accepted result goes back to pending.
 
 ```text
-git commit -> .git/hooks/pre-commit -> .claude/hooks/agent-guard.sh -> allow or block commit
+git commit -> .git/hooks/pre-commit -> agent-guard.sh of the moskills install -> allow or block commit
 ```
 
-The hook checks staged files for conflict markers and selected risky placeholder phrases. It also enforces the run-proof gate: a commit is refused while a staged file in a run's scope has missing, failed, or stale proof. It does not replace `/gatekeeper`; it is a last local guard before commit.
+The hook checks staged files for conflict markers and selected risky placeholder phrases. It also enforces the run-proof gate: a commit is refused while a staged file in a run's scope has missing, failed, or stale proof. It does not replace `/gatekeeper`; it is a last local guard before commit. In a checkout without `.moskills.json` the hook checks nothing.
 
 ## Handoff
 

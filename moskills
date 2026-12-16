@@ -3,6 +3,8 @@
 # Managed files live under .claude/standard, .claude/commands, .claude/skills,
 # .claude/hooks/agent-guard.sh and are OWNED by this tool (never hand-edit).
 # Project-owned files (CLAUDE.md, STATE.md, tasks/, docs/prd.md, docs/rules.md) are seeded once, never overwritten.
+# `sync --local` (run by notice and by the Git post-checkout hook) writes only
+# paths that git ignores, so every checkout and worktree gets the managed files.
 set -eu
 
 # resolve symlinks so a launcher in ~/.local/bin finds the real install
@@ -26,6 +28,8 @@ CLAUDE_BIN=${MOSKILLS_CLAUDE:-claude}
 
 MARKER_BEGIN='<!-- moskills:begin (managed imports - do not edit inside markers) -->'
 MARKER_END='<!-- moskills:end -->'
+# sha256 of the Git pre-commit hook that 0.12.1 and older installed
+OLD_PRECOMMIT_SUM='2478edcba062e99bdf13aaa9aa934c459bb6a72e0e59f6770262e31bfe534fd3'
 
 log()  { printf '%s\n' "$1"; }
 warn() { printf 'WARN: %s\n' "$1"; }
@@ -43,11 +47,17 @@ Commands:
   sync    [--target <path>] [--force] [--agents] [--opencode]
           [--no-opencode-plugin] [--antigravity] [--no-antigravity-hooks]
                                             Upgrade managed files to the latest version.
+  sync --local [--target <path>]            Install or update only the managed files that
+                                            git ignores in this checkout (a new worktree,
+                                            a plugin update). Changes no tracked file and
+                                            never fails. notice and the Git post-checkout
+                                            hook run it.
   doctor  [--target <path>]                 Report drift (read-only, exit 1 on drift).
-  notice  [--target <path>] [--hook]        One line if the project version differs
-                                            from the plugin, or a newer moskills is on
-                                            GitHub (checked once a day); silent
-                                            otherwise. Never fails.
+  notice  [--target <path>] [--hook]        Session start: first runs sync --local, then
+                                            prints one line if files changed, the project
+                                            version differs from the plugin, or a newer
+                                            moskills is on GitHub (checked once a day);
+                                            silent otherwise. Never fails.
   version-check [--target <path>] [--hook] [--release <x.y.z>]
                                             Local VERSION vs origin's default branch
                                             (git fetch), commits behind, latest tag.
@@ -136,8 +146,11 @@ Multi-repo:
 
 Options:
   --force       init/sync: overwrite managed files even if hand-edited.
-  --no-hooks    init only: skip the Git pre-commit wrapper that runs agent-guard.sh
-                (installed by default in Git repositories; --with-hooks still accepted).
+  --no-hooks    init/sync: install no Git hook (pre-commit: checks each commit;
+                post-checkout: gives a new worktree its managed files). Both are
+                installed by default in Git repositories. The choice is saved as
+                "hooks": false in .moskills.json; --with-hooks removes it.
+  --local       sync only: see sync --local above.
   --hook        notice only: print Claude Code SessionStart hook JSON instead of text.
   --agents      init/sync: also install skills in .agents/skills and a managed
                 block in AGENTS.md (read by Antigravity, Codex, OpenCode, and others).
@@ -157,12 +170,24 @@ Options:
 
 Environment:
   MOSKILLS_NO_UPDATE_CHECK=1   notice: never look for a newer version online.
+  MOSKILLS_NO_AUTOSYNC=1       notice and the Git post-checkout hook: do not run
+                               sync --local.
 USAGE
 }
 
 sha() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
   else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+sha_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print $1}'
+  else shasum -a 256 | awk '{print $1}'; fi
+}
+
+sha_many() { # one "<sha>  <path>" line for each file, in one process
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"
+  else shasum -a 256 "$@"; fi
 }
 
 # ---------- managed file inventory (source|dest pairs) ----------
@@ -204,6 +229,14 @@ managed_pairs() {
 }
 
 SUM_FILE='.claude/standard/.manifest.sum'
+# Version of the managed files of this checkout. It can be newer than the
+# version in .moskills.json: sync --local updates files, not the manifest.
+VERSION_FILE='.claude/standard/.version'
+
+layer_version() { # $1 = target
+  if [ -f "$1/$VERSION_FILE" ]; then sed -n '1p' "$1/$VERSION_FILE" | tr -d ' \r'
+  else manifest_version "$1"; fi
+}
 
 write_sums() { # $1 = target
   t=$1
@@ -213,20 +246,22 @@ write_sums() { # $1 = target
     printf '%s  %s\n' "$(sha "$t/$dest")" "$dest" >> "$t/$SUM_FILE.tmp"
   done
   mv "$t/$SUM_FILE.tmp" "$t/$SUM_FILE"
+  printf '%s\n' "$STANDARD_VERSION" > "$t/$VERSION_FILE"
 }
 
+json_bool() { if [ "$1" -eq 1 ]; then echo true; else echo false; fi; }
+
 write_manifest() { # $1 = target. Keeps the project's own fields (profile, plugins, remove, driver).
-  cat > "$1/.moskills.json.new" <<EOF
-{
-  "standard": "moskills",
-  "version": "$STANDARD_VERSION",
-  "layout": "1",
-  "agents": $(if [ "$AGENTS_ON" -eq 1 ]; then echo true; else echo false; fi),
-  "opencode": $(if [ "$OPENCODE_ON" -eq 1 ]; then echo true; else echo false; fi),
-  "antigravity": $(if [ "$ANTIGRAVITY_ON" -eq 1 ]; then echo true; else echo false; fi),
-  "updated": "$(date +%Y-%m-%d)"
-}
-EOF
+  {
+    printf '{\n  "standard": "moskills",\n  "version": "%s",\n  "layout": "1",\n' "$STANDARD_VERSION"
+    printf '  "agents": %s,\n  "opencode": %s,\n  "antigravity": %s,\n' \
+      "$(json_bool "$AGENTS_ON")" "$(json_bool "$OPENCODE_ON")" "$(json_bool "$ANTIGRAVITY_ON")"
+    # A choice to leave something out is saved, so sync --local does not install it.
+    if [ "$HOOKS_OFF" -eq 1 ]; then printf '  "hooks": false,\n'; fi
+    if [ "$OPENCODE_ON" -eq 1 ] && [ "$OPENCODE_PLUGIN_ON" -ne 1 ]; then printf '  "opencode_plugin": false,\n'; fi
+    if [ "$ANTIGRAVITY_ON" -eq 1 ] && [ "$ANTIGRAVITY_HOOKS_ON" -ne 1 ]; then printf '  "antigravity_hooks": false,\n'; fi
+    printf '  "updated": "%s"\n}\n' "$(date +%Y-%m-%d)"
+  } > "$1/.moskills.json.new"
   if [ -f "$1/.moskills.json" ] && grep -Eq '"(profile|plugins|remove|driver)"' "$1/.moskills.json"; then
     if ! command -v node >/dev/null 2>&1 ||
        ! node "$SCRIPT_DIR/lib/profile.cjs" merge-manifest "$1/.moskills.json" "$1/.moskills.json.new"; then
@@ -261,6 +296,32 @@ manifest_opencode() { # $1 = target — prints 1 when the project opted into Ope
 
 manifest_antigravity() { # $1 = target — prints 1 when the project opted into Antigravity
   if grep -q '"antigravity": *true' "$1/.moskills.json" 2>/dev/null; then echo 1; else echo 0; fi
+}
+
+manifest_off() { # $1 = target, $2 = key — 0 when the manifest holds "key": false
+  grep -q "\"$2\": *false" "$1/.moskills.json" 2>/dev/null
+}
+
+# What this call installs: the options of the command line, then the manifest.
+# A saved "no" (opencode_plugin, antigravity_hooks) holds until the user names
+# that adapter again; "hooks": false holds until --with-hooks.
+resolve_choices() { # $1 = target
+  AGENTS_ON=$AGENTS
+  OPENCODE_ON=$OPENCODE
+  OPENCODE_PLUGIN_ON=$OPENCODE_PLUGIN
+  ANTIGRAVITY_ON=$ANTIGRAVITY
+  ANTIGRAVITY_HOOKS_ON=$ANTIGRAVITY_HOOKS
+  if [ "$OPENCODE" -ne 1 ] && manifest_off "$1" opencode_plugin; then OPENCODE_PLUGIN_ON=0; fi
+  if [ "$ANTIGRAVITY" -ne 1 ] && manifest_off "$1" antigravity_hooks; then ANTIGRAVITY_HOOKS_ON=0; fi
+  if [ "$(manifest_agents "$1")" -eq 1 ]; then AGENTS_ON=1; fi
+  if [ "$(manifest_opencode "$1")" -eq 1 ]; then OPENCODE_ON=1; fi
+  if [ "$(manifest_antigravity "$1")" -eq 1 ]; then ANTIGRAVITY_ON=1; fi
+  if [ "$OPENCODE_ON" -eq 1 ] || [ "$ANTIGRAVITY_ON" -eq 1 ]; then AGENTS_ON=1; fi
+  case "$WITH_HOOKS" in
+    1) HOOKS_OFF=0 ;;
+    0) HOOKS_OFF=1 ;;
+    *) if manifest_off "$1" hooks; then HOOKS_OFF=1; else HOOKS_OFF=0; fi ;;
+  esac
 }
 
 # ---------- CLAUDE.md marker block ----------
@@ -388,26 +449,98 @@ seed_project() { # $1 = target
   seed_one "$PROJECT_TPL/docs/rules.md"        "$t/docs/rules.md"
 }
 
-install_git_hook() { # $1 = target — pre-commit wrapper running agent-guard.sh
-  t=$1
-  [ "$WITH_HOOKS" -eq 1 ] || return 0
-  if ! git -C "$t" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    log 'Skip Git hook install: target is not a Git repository'
-    return 0
-  fi
-  hook_path=$(git -C "$t" rev-parse --git-path hooks/pre-commit)
-  case "$hook_path" in
-    /*) hook_dest=$hook_path ;;
-    *)  hook_dest=$t/$hook_path ;;
+# ---------- git: folders, install path, hooks ----------
+in_git() { # $1 = target
+  command -v git >/dev/null 2>&1 && git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1
+}
+
+real_dir() { # $1 = folder, which may not exist yet; prints its physical path
+  rd_dir=$1
+  rd_tail=''
+  while [ ! -d "$rd_dir" ]; do
+    rd_tail="/$(basename "$rd_dir")$rd_tail"
+    rd_dir=$(dirname "$rd_dir")
+  done
+  printf '%s%s\n' "$(CDPATH= cd -- "$rd_dir" && pwd -P)" "$rd_tail"
+}
+
+git_folder() { # $1 = target, $2 = rev-parse option; a path of git made absolute
+  gf=$(git -C "$1" rev-parse "$2" ${3:+"$3"} 2>/dev/null) || return 1
+  case "$gf" in
+    /* | [A-Za-z]:*) ;;
+    *) gf="$1/$gf" ;;
   esac
-  if [ -e "$hook_dest" ]; then
-    log "Skip existing Git hook: $hook_dest"
+  real_dir "$gf"
+}
+
+common_git_dir() { # $1 = target — the .git folder that all worktrees of the clone share
+  git_folder "$1" --git-common-dir
+}
+
+hooks_dir() { # $1 = target — the hooks folder, only when it is inside that .git folder
+  hd_hooks=$(git_folder "$1" --git-path hooks) || return 1
+  hd_common=$(common_git_dir "$1") || return 1
+  case "$hd_hooks" in
+    "$hd_common"/*) printf '%s\n' "$hd_hooks" ;;
+    *) return 1 ;; # core.hooksPath names a folder of the project: not ours to write
+  esac
+}
+
+root_file() { # $1 = target — the install path, recorded once for the clone
+  rf_common=$(common_git_dir "$1") || return 1
+  printf '%s/moskills-root\n' "$rf_common"
+}
+
+newer_install_recorded() { # $1 = target — 0 when the clone names an install newer than this one
+  ni_file=$(root_file "$1") || return 1
+  [ -f "$ni_file" ] || return 1
+  ni_root=$(sed -n '1p' "$ni_file" | tr -d '\r')
+  [ -n "$ni_root" ] && [ -f "$ni_root/VERSION" ] || return 1
+  version_lt "$STANDARD_VERSION" "$(sed -n '1p' "$ni_root/VERSION" | tr -d ' \r')"
+}
+
+hook_ours() { # $1 = hook file — 0 when moskills wrote it
+  if grep -q '^# moskills:hook' "$1" 2>/dev/null; then return 0; fi
+  [ "$(tr -d '\r' < "$1" | sha_stdin)" = "$OLD_PRECOMMIT_SUM" ]
+}
+
+# pre-commit checks each commit; post-checkout gives a new worktree its files.
+# A hook of another tool is never changed. $2 = 1: no log lines (sync --local).
+# Sets HOOKS_WRITTEN to the names of the hooks it wrote.
+install_git_hooks() { # $1 = target
+  ih_t=$1
+  ih_quiet=${2:-0}
+  HOOKS_WRITTEN=''
+  if ! in_git "$ih_t"; then
+    if [ "$ih_quiet" -ne 1 ] && [ "$HOOKS_OFF" -ne 1 ]; then log 'Skip Git hook install: target is not a Git repository'; fi
     return 0
   fi
-  mkdir -p "$(dirname "$hook_dest")"
-  cp "$LEGACY_DIR/hooks/pre-commit" "$hook_dest"
-  chmod +x "$hook_dest"
-  log "Installed Git pre-commit hook: $hook_dest"
+  if ! ih_dir=$(hooks_dir "$ih_t"); then
+    if [ "$ih_quiet" -ne 1 ] && [ "$HOOKS_OFF" -ne 1 ]; then log 'Skip Git hook install: core.hooksPath names a folder outside .git'; fi
+    return 0
+  fi
+  if newer_install_recorded "$ih_t"; then return 0; fi
+  for ih_name in pre-commit post-checkout; do
+    ih_src="$LEGACY_DIR/hooks/$ih_name"
+    ih_dest="$ih_dir/$ih_name"
+    if [ -e "$ih_dest" ]; then
+      if ! hook_ours "$ih_dest"; then
+        if [ "$ih_quiet" -ne 1 ] && [ "$HOOKS_OFF" -ne 1 ]; then log "Skip existing Git hook: $ih_dest"; fi
+        continue
+      fi
+      if cmp -s "$ih_src" "$ih_dest"; then continue; fi
+      ih_verb=Updated
+    else
+      if [ "$HOOKS_OFF" -eq 1 ]; then continue; fi
+      ih_verb=Installed
+    fi
+    mkdir -p "$ih_dir"
+    cp "$ih_src" "$ih_dest.tmp.$$"
+    chmod +x "$ih_dest.tmp.$$"
+    mv -f "$ih_dest.tmp.$$" "$ih_dest"
+    HOOKS_WRITTEN="${HOOKS_WRITTEN:+$HOOKS_WRITTEN, }$ih_name"
+    if [ "$ih_quiet" -ne 1 ]; then log "$ih_verb Git $ih_name hook: $ih_dest"; fi
+  done
 }
 
 gitignore_entry() { # $1 = target, $2 = line. One line, once.
@@ -439,10 +572,21 @@ ensure_gitignore() { # $1 = target — keep local install details out of git
   gitignore_entry "$1" '.moskills/*.tmp.*'
 }
 
-record_install_root() { # $1 = target — where this install's lib/commit-gate.cjs lives
-  t=$1
-  mkdir -p "$t/.claude/hooks"
-  printf '%s\n' "$SCRIPT_DIR" > "$t/.claude/hooks/moskills-root"
+# Where this install lives. The Git hooks read the path recorded for the clone,
+# so a worktree without managed files finds the install; the host plugins read
+# the path in the checkout. $2 = 1: write the checkout file only when git
+# ignores it (sync --local).
+record_install_root() { # $1 = target
+  ri_t=$1
+  if [ "${2:-0}" -ne 1 ] || git -C "$ri_t" check-ignore -q -- .claude/hooks/moskills-root 2>/dev/null; then
+    mkdir -p "$ri_t/.claude/hooks"
+    printf '%s\n' "$SCRIPT_DIR" > "$ri_t/.claude/hooks/moskills-root"
+  fi
+  in_git "$ri_t" || return 0
+  if newer_install_recorded "$ri_t"; then return 0; fi
+  ri_file=$(root_file "$ri_t") || return 0
+  if [ -f "$ri_file" ] && [ "$(sed -n '1p' "$ri_file")" = "$SCRIPT_DIR" ]; then return 0; fi
+  printf '%s\n' "$SCRIPT_DIR" > "$ri_file"
 }
 
 # ---------- drift check ----------
@@ -560,34 +704,22 @@ pack_report() { # $1 = target, $2 = line prefix. Prints which skill packs are he
 
 cmd_init() {
   t=$TARGET
-  AGENTS_ON=$AGENTS
-  OPENCODE_ON=$OPENCODE
-  OPENCODE_PLUGIN_ON=$OPENCODE_PLUGIN
-  ANTIGRAVITY_ON=$ANTIGRAVITY
-  ANTIGRAVITY_HOOKS_ON=$ANTIGRAVITY_HOOKS
-  [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
-  [ "$ANTIGRAVITY_ON" -eq 1 ] && AGENTS_ON=1
   [ -d "$t" ] || die "target does not exist: $t"
   validate_markers "$t"
   if [ -f "$t/.moskills.json" ]; then
-    [ "$(manifest_opencode "$t")" -eq 1 ] && OPENCODE_ON=1
-    [ "$(manifest_antigravity "$t")" -eq 1 ] && ANTIGRAVITY_ON=1
-    [ "$(manifest_agents "$t")" -eq 1 ] && AGENTS_ON=1
-    [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
-    [ "$ANTIGRAVITY_ON" -eq 1 ] && AGENTS_ON=1
     cmd_sync
     seed_project "$t"
     ensure_marker "$t"
-    install_git_hook "$t"
     pack_report "$t" '' || true
     return 0
   fi
+  resolve_choices "$t"
   log "Installing moskills standard v$STANDARD_VERSION into $t"
   install_managed "$t"
   seed_project "$t"
   ensure_gitignore "$t"
   record_install_root "$t"
-  install_git_hook "$t"
+  install_git_hooks "$t"
   ensure_marker "$t"
   write_manifest "$t"
   if [ "$AGENTS_ON" -ne 1 ] && { [ -f "$t/AGENTS.md" ] || [ -n "$(agent_targets)" ]; }; then
@@ -609,16 +741,7 @@ cmd_sync() {
   [ -f "$t/.moskills.json" ] || die "no .moskills.json in $t — run 'moskills init' first"
   validate_markers "$t"
   from=$(manifest_version "$t")
-  AGENTS_ON=$AGENTS
-  OPENCODE_ON=$OPENCODE
-  OPENCODE_PLUGIN_ON=$OPENCODE_PLUGIN
-  ANTIGRAVITY_ON=$ANTIGRAVITY
-  ANTIGRAVITY_HOOKS_ON=$ANTIGRAVITY_HOOKS
-  [ "$(manifest_agents "$t")" -eq 1 ] && AGENTS_ON=1
-  [ "$(manifest_opencode "$t")" -eq 1 ] && OPENCODE_ON=1
-  [ "$(manifest_antigravity "$t")" -eq 1 ] && ANTIGRAVITY_ON=1
-  [ "$OPENCODE_ON" -eq 1 ] && AGENTS_ON=1
-  [ "$ANTIGRAVITY_ON" -eq 1 ] && AGENTS_ON=1
+  resolve_choices "$t"
   log "Sync $t: v$from -> v$STANDARD_VERSION"
 
   skipped=0
@@ -661,14 +784,178 @@ cmd_sync() {
       esac
     done
     mv "$tmp" "$t/$SUM_FILE"
+    printf '%s\n' "$STANDARD_VERSION" > "$t/$VERSION_FILE"
   fi
 
   ensure_gitignore "$t"
   record_install_root "$t"
+  install_git_hooks "$t"
   ensure_marker "$t"
   write_manifest "$t"
   profile_settings "$t"
   log "Sync complete."
+}
+
+# ---------- local sync (notice, the Git post-checkout hook, sync --local) ----------
+# Brings the managed files that git ignores in this checkout to this version.
+# It writes no tracked file, runs no file of the project, keeps edited files,
+# and never replaces a newer layer. Prints at most one line. LOCAL_BRIEF=1
+# leaves out the two version lines that notice prints in its own words.
+count_of() { # $1 = number, $2 = noun
+  if [ "$1" -eq 1 ]; then printf '1 %s' "$2"; else printf '%s %ss' "$1" "$2"; fi
+}
+
+local_sync() {
+  t=$TARGET
+  [ -f "$t/.moskills.json" ] || return 0
+  in_git "$t" || return 0
+  git -C "$t" check-ignore -q -- "$SUM_FILE" 2>/dev/null || return 0
+
+  # The manifest alone says what to install: no option of this call is saved.
+  AGENTS_ON=$(manifest_agents "$t")
+  OPENCODE_ON=$(manifest_opencode "$t")
+  ANTIGRAVITY_ON=$(manifest_antigravity "$t")
+  if [ "$OPENCODE_ON" -eq 1 ] || [ "$ANTIGRAVITY_ON" -eq 1 ]; then AGENTS_ON=1; fi
+  OPENCODE_PLUGIN_ON=1
+  ANTIGRAVITY_HOOKS_ON=1
+  HOOKS_OFF=0
+  if manifest_off "$t" opencode_plugin; then OPENCODE_PLUGIN_ON=0; fi
+  if manifest_off "$t" antigravity_hooks; then ANTIGRAVITY_HOOKS_ON=0; fi
+  if manifest_off "$t" hooks; then HOOKS_OFF=1; fi
+
+  ls_from=$(layer_version "$t")
+  [ -n "$ls_from" ] || ls_from=$STANDARD_VERSION
+  if [ "${ls_from%%.*}" != "${STANDARD_VERSION%%.*}" ]; then
+    if [ "${LOCAL_BRIEF:-0}" -ne 1 ]; then
+      log "moskills: the managed layer of this checkout is v$ls_from and moskills is v$STANDARD_VERSION: run moskills sync."
+    fi
+    return 0
+  fi
+  if version_lt "$STANDARD_VERSION" "$ls_from"; then
+    if [ "${LOCAL_BRIEF:-0}" -ne 1 ]; then
+      log "moskills: the managed layer of this checkout is v$ls_from, newer than this moskills v$STANDARD_VERSION: no file changed."
+    fi
+    return 0
+  fi
+
+  ls_fresh=0
+  [ -f "$t/$SUM_FILE" ] || ls_fresh=1
+  ls_work=$(mktemp -d "${TMPDIR:-/tmp}/moskills-local.XXXXXX")
+  managed_pairs > "$ls_work/pairs"
+  sed 's/^[^|]*|//' "$ls_work/pairs" | git -C "$t" check-ignore --stdin > "$ls_work/ignored" 2>/dev/null || true
+  if [ -f "$t/$SUM_FILE" ]; then cp "$t/$SUM_FILE" "$ls_work/old"; else : > "$ls_work/old"; fi
+  set --
+  while IFS='|' read -r ls_src ls_dest; do set -- "$@" "$ls_src"; done < "$ls_work/pairs"
+  sha_many "$@" > "$ls_work/src.sha"
+  set --
+  while IFS='|' read -r ls_src ls_dest; do
+    if [ -f "$t/$ls_dest" ]; then set -- "$@" "$t/$ls_dest"; fi
+  done < "$ls_work/pairs"
+  : > "$ls_work/dest.sha"
+  if [ "$#" -gt 0 ]; then sha_many "$@" > "$ls_work/dest.sha"; fi
+
+  # One pass decides each file: C copy, E edited (keep), S line of the new
+  # checksum file, R a file of the old record that this version no longer ships.
+  LS_T="$t/" awk '
+    kind == "P" { n++; i = index($0, "|"); src[n] = substr($0, 1, i - 1); dest[n] = substr($0, i + 1); shipped[dest[n]] = 1; next }
+    kind == "I" { ignored[$0] = 1; next }
+    kind == "O" { old[substr($0, 67)] = substr($0, 1, 64); order[++m] = substr($0, 67); next }
+    kind == "A" { want[substr($0, 67)] = substr($0, 1, 64); next }
+    kind == "B" { have[substr($0, 67 + length(ENVIRON["LS_T"]))] = substr($0, 1, 64); next }
+    END {
+      for (k = 1; k <= n; k++) {
+        d = dest[k]; w = want[src[k]]; h = have[d]; o = old[d]
+        if (!(d in ignored)) { if (o != "") print "S|" o "  " d; continue }
+        if (h == "" || (h != w && o != "" && h == o)) { print "C|" src[k] "|" d; print "S|" w "  " d; continue }
+        if (h == w) { print "S|" w "  " d; continue }
+        print "E|" d
+        if (o != "") print "S|" o "  " d
+      }
+      for (k = 1; k <= m; k++) if (!(order[k] in shipped)) print "R|" old[order[k]] "|" order[k]
+    }
+  ' kind=P "$ls_work/pairs" kind=I "$ls_work/ignored" kind=O "$ls_work/old" \
+    kind=A "$ls_work/src.sha" kind=B "$ls_work/dest.sha" > "$ls_work/actions"
+
+  ls_changed=0
+  ls_edited=0
+  mkdir -p "$t/.claude/standard"
+  : > "$ls_work/sums"
+  while IFS='|' read -r ls_act ls_a ls_b; do
+    case "$ls_act" in
+      C)
+        mkdir -p "$(dirname "$t/$ls_b")"
+        cp "$ls_a" "$t/$ls_b.tmp.$$"
+        mv -f "$t/$ls_b.tmp.$$" "$t/$ls_b"
+        ls_changed=$((ls_changed + 1)) ;;
+      E) ls_edited=$((ls_edited + 1)) ;;
+      S) printf '%s\n' "$ls_a" >> "$ls_work/sums" ;;
+      R)
+        ls_gone="$t/$ls_b"
+        [ -n "$ls_b" ] && [ -f "$ls_gone" ] || continue
+        # Kept while the tracked CLAUDE.md or AGENTS.md still names it: the
+        # plain sync removes it together with that line.
+        if git -C "$t" check-ignore -q -- "$ls_b" 2>/dev/null &&
+           [ "$(sha "$ls_gone")" = "$ls_a" ] &&
+           ! grep -qF -- "$ls_b" "$t/CLAUDE.md" "$t/AGENTS.md" 2>/dev/null; then
+          rm "$ls_gone"
+          ls_dir=$(dirname "$ls_gone")
+          while [ "$ls_dir" != "$t" ] && rmdir "$ls_dir" 2>/dev/null; do ls_dir=$(dirname "$ls_dir"); done
+          ls_changed=$((ls_changed + 1))
+        else
+          printf '%s  %s\n' "$ls_a" "$ls_b" >> "$ls_work/sums"
+        fi ;;
+    esac
+  done < "$ls_work/actions"
+  chmod +x "$t/.claude/hooks/agent-guard.sh" 2>/dev/null || true
+  if ! cmp -s "$ls_work/sums" "$t/$SUM_FILE" 2>/dev/null; then
+    cp "$ls_work/sums" "$t/$SUM_FILE.tmp.$$"
+    mv -f "$t/$SUM_FILE.tmp.$$" "$t/$SUM_FILE"
+  fi
+  for ls_tmp in pairs ignored old src.sha dest.sha actions sums; do rm "$ls_work/$ls_tmp" 2>/dev/null || true; done
+  rmdir "$ls_work" 2>/dev/null || true
+  if [ "$(sed -n '1p' "$t/$VERSION_FILE" 2>/dev/null)" != "$STANDARD_VERSION" ] &&
+     git -C "$t" check-ignore -q -- "$VERSION_FILE" 2>/dev/null; then
+    printf '%s\n' "$STANDARD_VERSION" > "$t/$VERSION_FILE"
+  fi
+
+  # The three notes that doctor needs. Never .claude/settings.local.json: that
+  # file allows commands without a question, so only init writes it.
+  for ls_seed in '.claude/STATE.md|STATE.md' 'tasks/todo.md|tasks/todo.md' 'tasks/lessons.md|tasks/lessons.md'; do
+    ls_dest=${ls_seed%%|*}
+    [ -e "$t/$ls_dest" ] && continue
+    git -C "$t" check-ignore -q -- "$ls_dest" 2>/dev/null || continue
+    mkdir -p "$(dirname "$t/$ls_dest")"
+    cp "$PROJECT_TPL/${ls_seed#*|}" "$t/$ls_dest"
+  done
+
+  record_install_root "$t" 1
+  install_git_hooks "$t" 1
+
+  ls_line=''
+  if [ "$ls_changed" -gt 0 ]; then
+    if [ "$ls_fresh" -eq 1 ]; then
+      ls_line="moskills: installed the managed layer v$STANDARD_VERSION in this checkout ($(count_of "$ls_changed" file))."
+    elif [ "$ls_from" != "$STANDARD_VERSION" ]; then
+      ls_line="moskills: updated the managed layer of this checkout from v$ls_from to v$STANDARD_VERSION ($(count_of "$ls_changed" file))."
+    else
+      ls_line="moskills: updated the managed layer of this checkout at v$STANDARD_VERSION ($(count_of "$ls_changed" file))."
+    fi
+    if [ "$ls_edited" -gt 0 ]; then
+      ls_line="$ls_line Kept $(count_of "$ls_edited" 'edited file'): run moskills doctor."
+    fi
+  fi
+  if [ -n "$HOOKS_WRITTEN" ]; then
+    ls_line="${ls_line:+$ls_line }moskills: wrote the Git hooks of this clone ($HOOKS_WRITTEN)."
+  fi
+  if [ -n "$ls_line" ]; then log "$ls_line"; fi
+  return 0
+}
+
+cmd_sync_local() { # never fails: a session start or a checkout must not stop here
+  [ -d "$TARGET" ] || return 0
+  sl_out=$(local_sync 2>/dev/null) || true
+  if [ -n "$sl_out" ]; then log "$sl_out"; fi
+  return 0
 }
 
 # ---------- lock report (doctor) ----------
@@ -697,11 +984,117 @@ host_names() { # $1 = target — host gates installed in this project
 
 lib_found() { # $1 = target, $2 = file in lib/: can the pre-commit hook find it?
   if [ -n "${MOSKILLS_ROOT:-}" ] && [ -f "$MOSKILLS_ROOT/lib/$2" ]; then return 0; fi
-  if [ -f "$1/.claude/hooks/moskills-root" ]; then
-    root=$(sed -n '1p' "$1/.claude/hooks/moskills-root" | tr -d '\r')
-    [ -n "$root" ] && [ -f "$root/lib/$2" ] && return 0
-  fi
+  # The moskills hook reads only the path recorded for the clone. An older hook
+  # runs the guard of the checkout, which reads the path in the checkout.
+  lf_checkout="$1/.claude/hooks/moskills-root"
+  if [ "$(precommit_kind "$1")" = moskills ]; then lf_checkout=''; fi
+  for lf_file in "$(root_file "$1" 2>/dev/null || true)" "$lf_checkout"; do
+    [ -n "$lf_file" ] && [ -f "$lf_file" ] || continue
+    root=$(sed -n '1p' "$lf_file" | tr -d '\r')
+    if [ -n "$root" ] && [ -f "$root/lib/$2" ]; then return 0; fi
+  done
   command -v moskills >/dev/null 2>&1
+}
+
+precommit_kind() { # $1 = target; prints none, moskills, old (0.12.1 and older), wrapper or other
+  pk_hook=$(git -C "$1" rev-parse --git-path hooks/pre-commit 2>/dev/null) || { echo none; return 0; }
+  case "$pk_hook" in
+    /* | [A-Za-z]:*) ;;
+    *) pk_hook="$1/$pk_hook" ;;
+  esac
+  if [ ! -f "$pk_hook" ]; then echo none
+  elif grep -q '^# moskills:hook' "$pk_hook"; then echo moskills
+  elif [ "$(tr -d '\r' < "$pk_hook" | sha_stdin)" = "$OLD_PRECOMMIT_SUM" ]; then echo old
+  elif grep -q 'agent-guard' "$pk_hook"; then echo wrapper
+  else echo other
+  fi
+}
+
+# Why the Git pre-commit hook does not run a check; prints nothing when it does.
+# The moskills hook runs the guard of the install. An older hook, or the hook of
+# another tool that calls agent-guard.sh, runs the copy in the checkout.
+hook_gap() { # $1 = target, $2 = text the guard of the checkout must hold, $3 = what that guard lacks
+  case "$(precommit_kind "$1")" in
+    none)
+      if manifest_off "$1" hooks; then
+        printf '%s' 'no git pre-commit hook, "hooks": false in .moskills.json; run moskills init --with-hooks'
+      else
+        printf '%s' 'no git pre-commit hook; run moskills sync'
+      fi ;;
+    other) printf '%s' 'the git pre-commit hook is not from moskills and does not run agent-guard.sh' ;;
+    moskills) ;;
+    *) grep -q -- "$2" "$1/.claude/hooks/agent-guard.sh" 2>/dev/null || printf '%s' "$3" ;;
+  esac
+}
+
+local_sync_state() { # $1 = target; one phrase for doctor
+  if [ "${MOSKILLS_NO_AUTOSYNC:-0}" = 1 ]; then echo 'off (MOSKILLS_NO_AUTOSYNC=1)'
+  elif ! in_git "$1"; then echo 'not used (not a git repository)'
+  elif ! git -C "$1" check-ignore -q -- "$SUM_FILE" 2>/dev/null; then echo 'not used (the managed layer is tracked in git)'
+  elif st_dir=$(hooks_dir "$1") && grep -q '^# moskills:hook' "$st_dir/post-checkout" 2>/dev/null; then
+    echo 'on (session start and git post-checkout)'
+  else echo 'on (session start only; no moskills post-checkout hook)'
+  fi
+}
+
+# One line of counts for the checkouts of the clone, then one line for each
+# other checkout that is not current. Information only.
+worktree_report() { # $1 = target, $2 = line prefix
+  in_git "$1" || return 0
+  wr_list=$(git -C "$1" worktree list --porcelain 2>/dev/null) || return 0
+  wr_self=$(real_dir "$1")
+  wr_total=0; wr_current=0; wr_bare=0; wr_older=0; wr_newer=0; wr_none=0
+  wr_detail=''
+  wr_path=''; wr_branch=''
+  while IFS= read -r wr_line; do
+    case "$wr_line" in
+      'worktree '*) wr_path=${wr_line#worktree }; wr_branch='' ;;
+      'branch '*) wr_branch=${wr_line#branch refs/heads/} ;;
+      bare) wr_path='' ;;
+      '')
+        if [ -n "$wr_path" ] && [ -d "$wr_path" ]; then
+          wr_total=$((wr_total + 1))
+          wr_note=''
+          wr_when='run moskills sync there'
+          if git -C "$wr_path" check-ignore -q -- "$SUM_FILE" 2>/dev/null; then wr_when='at the next session start'; fi
+          if [ ! -f "$wr_path/.moskills.json" ]; then
+            wr_none=$((wr_none + 1))
+            if [ -n "$wr_branch" ]; then wr_note="no .moskills.json (branch $wr_branch)"; else wr_note='no .moskills.json (detached HEAD)'; fi
+          elif [ ! -f "$wr_path/$SUM_FILE" ]; then
+            wr_bare=$((wr_bare + 1))
+            case "$wr_when" in at*) wr_note="no managed files (installed $wr_when)" ;; *) wr_note="no managed files ($wr_when)" ;; esac
+          else
+            wr_v=$(layer_version "$wr_path")
+            if [ "$wr_v" = "$STANDARD_VERSION" ]; then wr_current=$((wr_current + 1))
+            elif version_lt "$wr_v" "$STANDARD_VERSION"; then
+              wr_older=$((wr_older + 1))
+              case "$wr_when" in at*) wr_note="managed layer v$wr_v (updated $wr_when)" ;; *) wr_note="managed layer v$wr_v ($wr_when)" ;; esac
+            else
+              wr_newer=$((wr_newer + 1))
+              wr_note="managed layer v$wr_v (newer than this moskills v$STANDARD_VERSION)"
+            fi
+          fi
+          if [ -n "$wr_note" ] && [ "$(real_dir "$wr_path")" != "$wr_self" ]; then
+            wr_detail="$wr_detail
+worktree $wr_path: $wr_note"
+          fi
+        fi
+        wr_path='' ;;
+    esac
+  done <<EOF
+$wr_list
+
+EOF
+  [ "$wr_total" -gt 1 ] || return 0
+  wr_counts=''
+  for wr_pair in "$wr_current|current" "$wr_bare|without managed files" "$wr_older|older" "$wr_newer|newer" "$wr_none|without .moskills.json"; do
+    [ "${wr_pair%%|*}" -gt 0 ] || continue
+    wr_counts="${wr_counts:+$wr_counts, }${wr_pair%%|*} ${wr_pair#*|}"
+  done
+  printf '%sworktrees: %s checkouts: %s\n' "$2" "$wr_total" "$wr_counts"
+  printf '%s\n' "$wr_detail" | while IFS= read -r wr_line; do
+    if [ -n "$wr_line" ]; then printf '%s%s\n' "$2" "$wr_line"; fi
+  done
 }
 
 proof_check_found() { # $1 = target: can the pre-commit hook find lib/commit-gate.cjs?
@@ -714,12 +1107,8 @@ secret_lock() { # $1 = target; prints "<level> (<how>)". Only the git hook enfor
   if ! git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
     why='not a git repository'
   else
-    hook=$(git -C "$t" rev-parse --git-path hooks/pre-commit 2>/dev/null)
-    case "$hook" in /*) ;; *) hook="$t/$hook" ;; esac
-    if [ ! -f "$hook" ] || ! grep -q 'agent-guard' "$hook"; then
-      why='no git pre-commit hook; run moskills init without --no-hooks'
-    elif ! grep -q 'secret-scan' "$t/.claude/hooks/agent-guard.sh" 2>/dev/null; then
-      why='pre-commit hook does not scan for secrets; run moskills sync'
+    why=$(hook_gap "$t" 'secret-scan' 'pre-commit hook does not scan for secrets; run moskills sync')
+    if [ -n "$why" ]; then :
     elif ! command -v node >/dev/null 2>&1; then
       why='node not found; the secret scan needs Node.js 18+'
     elif ! lib_found "$t" secret-scan.cjs; then
@@ -739,12 +1128,8 @@ commit_lock() { # $1 = target; prints "<level> (<how>)"
   if ! git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
     why='not a git repository'
   else
-    hook=$(git -C "$t" rev-parse --git-path hooks/pre-commit 2>/dev/null)
-    case "$hook" in /*) ;; *) hook="$t/$hook" ;; esac
-    if [ ! -f "$hook" ] || ! grep -q 'agent-guard' "$hook"; then
-      why='no git pre-commit hook; run moskills init without --no-hooks'
-    elif ! grep -q -- '--git-hook' "$t/.claude/hooks/agent-guard.sh" 2>/dev/null; then
-      why='pre-commit hook does not check proof; run moskills sync'
+    why=$(hook_gap "$t" '--git-hook' 'pre-commit hook does not check proof; run moskills sync')
+    if [ -n "$why" ]; then :
     elif ! command -v node >/dev/null 2>&1; then
       why='node not found; the pre-commit proof check needs Node.js 18+'
     elif ! proof_check_found "$t"; then
@@ -828,6 +1213,11 @@ cmd_doctor() {
          issues=1
        fi ;;
   esac
+  old_hook=''
+  if in_git "$t" && [ "$(precommit_kind "$t")" = old ]; then
+    old_hook='old pre-commit hook: it refuses commits in a worktree without managed files; run moskills sync'
+    issues=1
+  fi
   secrets_out=''
   if command -v node >/dev/null 2>&1 && git -C "$t" rev-parse --git-dir >/dev/null 2>&1; then
     sstatus=0
@@ -855,10 +1245,13 @@ secrets: .env is not ignored by git; add .env to .gitignore"
     if [ -n "$line" ]; then printf '%-20s %s\n' "$name" "$line"; fi
   done
   if [ -n "$packs_out" ]; then printf '%s\n' "$packs_out"; fi
+  if [ -n "$old_hook" ]; then printf '%-20s %s\n' "$name" "$old_hook"; fi
   printf '%-20s lock commit-proof: %s\n' "$name" "$commit"
   printf '%-20s lock secret-scan: %s\n' "$name" "$(secret_lock "$t")"
   printf '%-20s lock ci-proof: %s\n' "$name" "$(ci_lock "$t")"
   printf '%-20s lock visual-flag: %s\n' "$name" "$(visual_lock "$t")"
+  printf '%-20s local sync: %s\n' "$name" "$(local_sync_state "$t")"
+  worktree_report "$t" "$(printf '%-20s ' "$name")"
   # informational only: never changes the drift result
   if command -v node >/dev/null 2>&1; then
     runs=0
@@ -903,6 +1296,13 @@ latest_version() { # newest VERSION on GitHub main, cached for a day; empty when
 cmd_notice() {
   t=$TARGET
   msg=''
+  synced=''
+  # Session start: first give this checkout its managed files (sync --local).
+  if [ "${MOSKILLS_NO_AUTOSYNC:-0}" != 1 ] && [ -f "$t/.moskills.json" ]; then
+    LOCAL_BRIEF=0
+    if [ "$(manifest_version "$t")" != "$STANDARD_VERSION" ]; then LOCAL_BRIEF=1; fi
+    synced=$(local_sync 2>/dev/null) || synced=''
+  fi
   if [ -f "$t/.moskills.json" ]; then
     v=$(manifest_version "$t")
     if [ -n "$v" ] && [ "$v" != "$STANDARD_VERSION" ]; then
@@ -934,9 +1334,19 @@ cmd_notice() {
     fi
     if [ -n "$msg" ]; then msg="$up. Also: $msg"; else msg=$up; fi
   fi
+  if [ -n "$synced" ]; then
+    if [ -n "$msg" ]; then msg="$synced Also: $msg"; else msg=$synced; fi
+  fi
   [ -n "$msg" ] || return 0
   if [ "$HOOK" -eq 1 ]; then
-    printf '{"systemMessage": "%s", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s. Tell the user before starting work."}}\n' "$msg" "$msg"
+    ctx="${msg%.}. Tell the user before starting work."
+    # CLAUDE.md can load before this hook writes the files that it imports.
+    case "$synced" in
+      *'the managed layer'*) ctx="$ctx The files in .claude/standard/ changed after CLAUDE.md was loaded: read each file in .claude/standard/ now." ;;
+    esac
+    msg=$(printf '%s' "$msg" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    ctx=$(printf '%s' "$ctx" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"systemMessage": "%s", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s"}}\n' "$msg" "$ctx"
   else
     log "$msg"
   fi
@@ -1509,7 +1919,9 @@ case "$CMD" in
 esac
 TARGET=$(pwd)
 FORCE=0
-WITH_HOOKS=1
+WITH_HOOKS=''
+HOOKS_OFF=0
+LOCAL=0
 HOOK=0
 EVENT=''
 AGENTS=0
@@ -1537,6 +1949,7 @@ while [ "$#" -gt 0 ]; do
     --force)  FORCE=1; shift ;;
     --with-hooks) WITH_HOOKS=1; shift ;;
     --no-hooks) WITH_HOOKS=0; shift ;;
+    --local)  LOCAL=1; shift ;;
     --hook)   HOOK=1; shift ;;
     --release) [ "$#" -ge 2 ] || die '--release requires a version'; RELEASE=$2; shift 2 ;;
     --event)  [ "$#" -ge 2 ] || die '--event requires a hook event name'; EVENT=$2; shift 2 ;;
@@ -1574,7 +1987,8 @@ fi
 case "$CMD" in
   version) log "$STANDARD_VERSION" ;;
   init)    [ -n "$ALL_ROOT" ] && die 'init does not support --all (install per repo deliberately)'; cmd_init ;;
-  sync)    if [ -n "$ALL_ROOT" ]; then run_all cmd_sync; else cmd_sync; fi ;;
+  sync)    if [ "$LOCAL" -eq 1 ]; then sync_cmd=cmd_sync_local; else sync_cmd=cmd_sync; fi
+           if [ -n "$ALL_ROOT" ]; then run_all "$sync_cmd"; else "$sync_cmd"; fi ;;
   doctor)  if [ -n "$ALL_ROOT" ]; then run_all cmd_doctor; else cmd_doctor; fi ;;
   notice)  cmd_notice ;;
   version-check) cmd_version_check ;;

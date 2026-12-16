@@ -12,7 +12,7 @@ my-python-app/
 ## Install
 
 ```sh
-moskills init --target /path/to/my-python-app --with-hooks
+moskills init --target /path/to/my-python-app
 ```
 
 Expected output includes:
@@ -26,7 +26,7 @@ Installed Git pre-commit hook: ...
 
 ## Guard Suggestion
 
-When the optional Git hook runs in a staged Python project, `agent-guard.sh` prints this validation suggestion:
+When the Git pre-commit hook runs in a staged Python project, `agent-guard.sh` prints this validation suggestion:
 
 ```text
 agent-guard: suggested Python validation: pytest
