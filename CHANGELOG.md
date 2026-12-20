@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **One pull request for each project that is behind (`moskills fleet sync`).** Since 0.13.0, a project that tracks `.claude/` in git changes its standard only by `moskills sync` and a commit. The new command reads a list of projects, `moskills-fleet.json`, from a file or a private git repository. For each project that is behind the npm `latest` version, it syncs a clone in the cache folder and pushes `chore/moskills-sync-v<version>`. Then it opens one pull request with the CHANGELOG lines and the `doctor` result. A managed file that you edited makes the pull request a draft marked `[needs decision]`, with the diff. It never merges, never runs `init`, never pushes to a branch that exists, and runs only when the install is the npm `latest` version. `moskills fleet schedule` writes a daily systemd user timer that runs it through `npx`. Details: "Many projects: fleet sync" in `docs/install.md`; decision: `docs/specs/2026-12-20-fleet-sync-prs.md`.
+
+### Fixed
+
+- **`npx moskills sync` turned on the other agents.** The npm launcher added `--agents` to each `sync`, so a project with `"agents": false` got `AGENTS.md` and `.agents/`. Only `init` gets it now; `sync` keeps the saved choice.
+- **`sync` and `doctor` follow no path out of the project** when they read `.claude/standard/.manifest.sum`. They now ignore a line with an absolute path or a `..` part. They also ignore a path outside `.claude/`, `.agents/` and `.opencode/`, or with a symbolic link on the way. Before, `sync` could remove such a file when its hash matched.
+
 ## 0.13.0
 
 ### Added

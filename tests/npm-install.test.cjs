@@ -139,6 +139,18 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
     ok(call(['sync'], o));
     assert.ok(fs.statSync(path.join(o, '.opencode/plugins/moskills/index.js')).isFile());
   });
+  await t.test('npm sync keeps agents off', () => { // MSK-066
+    const a = project('agents off project');
+    ok(run('sh', [path.join(root, 'moskills'), 'init', '--no-hooks', '--target', a], a));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(a, '.moskills.json'))).agents, false);
+    ok(call(['sync'], a));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(a, '.moskills.json'))).agents, false);
+    assert.ok(!fs.existsSync(path.join(a, 'AGENTS.md')), 'no AGENTS.md block');
+    assert.ok(!fs.existsSync(path.join(a, '.agents')), 'no .agents folder');
+    ok(call(['sync', '--agents'], a));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(a, '.moskills.json'))).agents, true);
+    assert.ok(fs.statSync(path.join(a, 'AGENTS.md')).isFile());
+  });
   await t.test('packed preview documented commands launch and stop with a POSIX caller', async () => {
     const skill = fs.readFileSync(path.join(p, '.claude/skills/preview/SKILL.md'), 'utf8');
     const start = skill.match(/^(?:sh|bash) \.claude\/skills\/preview\/scripts\/start-server\.sh --project-dir "\$\(pwd\)"$/m)?.[0];

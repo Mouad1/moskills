@@ -499,6 +499,13 @@ Project (add `--target <path>`, default is the current folder):
 | `moskills secret-scan [--staged\|--tracked-env\|--scanner]` | Refuse a commit that adds a secret; the Git pre-commit guard runs it on the staged lines. Built-in patterns always run, gitleaks too when installed. Values are never printed in full. `--tracked-env` scans env files that git tracks (doctor runs it). Skip one line with a `moskills-allow-secret` comment; skip the check with `MOSKILLS_NO_SECRET_SCAN=1` ([security](security.md)) |
 | `moskills plugin-autoupdate [--check]` | Turn on (or check) Claude Code auto-update for the moskills marketplace |
 
+Many projects (one runner server, [install](install.md#many-projects-fleet-sync)):
+
+| Command | Purpose |
+|---|---|
+| `moskills fleet sync --registry <file\|git URL> [--dry-run] [--only owner/name]` | For each project of `moskills-fleet.json` that is behind the npm `latest` version: sync it in a clone in the cache folder, push the branch `chore/moskills-sync-v<version>` and open one pull request. Prints one line for each project. Refuses to run when the install is not the npm `latest` version. `--dry-run` prints the actions and pushes nothing. Exits 1 when an entry has an error |
+| `moskills fleet schedule --registry <git URL>` | Linux: write a systemd user timer that runs `npx -y --prefer-online moskills@latest fleet sync` daily at 07:30. Prints the two setup steps for a person (`loginctl enable-linger`, the GitHub token) |
+
 Project status reads saved notes without changing files or checking evidence:
 
 ```text

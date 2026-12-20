@@ -575,6 +575,29 @@ test_link_symlinks_skills_into_detected_agents() {
   pass 'link symlinks skills into detected agents'
 }
 
+test_sync_retire_skips_paths_outside_the_project() {
+  project=$(make_project sync-retire-outside)
+  run_moskills init --target "$project" --no-hooks >/dev/null
+  outside="$TMP_ROOT/sync-retire-outside-victim.txt"
+  printf 'keep me\n' > "$outside"
+  printf '%s  %s\n' "$(file_sha "$outside")" '../sync-retire-outside-victim.txt' >> "$project/.claude/standard/.manifest.sum"
+  printf '%s  %s\n' "$(file_sha "$outside")" "$outside" >> "$project/.claude/standard/.manifest.sum"
+  # A line that passes through a link, inside or outside the managed folders.
+  outdir="$TMP_ROOT/sync-retire-outside-dir"; mkdir -p "$outdir"
+  printf 'keep me too\n' > "$outdir/victim.txt"
+  mkdir -p "$project/data"
+  ln -s "$outdir" "$project/data/link"
+  ln -s "$outdir" "$project/.claude/linked"
+  printf '%s  %s\n' "$(file_sha "$outdir/victim.txt")" 'data/link/victim.txt' >> "$project/.claude/standard/.manifest.sum"
+  printf '%s  %s\n' "$(file_sha "$outdir/victim.txt")" '.claude/linked/victim.txt' >> "$project/.claude/standard/.manifest.sum"
+  run_moskills doctor --target "$project" > "$TMP_ROOT/doctor-outside.txt" 2>&1 || true
+  grep -q 'victim' "$TMP_ROOT/doctor-outside.txt" && fail 'doctor must not read a file outside the project named in .manifest.sum'
+  run_moskills sync --target "$project" >/dev/null 2>&1 || fail 'sync must succeed with unsafe inventory lines'
+  assert_file "$outside"
+  assert_file "$outdir/victim.txt"
+  pass 'sync never removes a file outside the project named in .manifest.sum'
+}
+
 test_link_removes_links_to_retired_skills() {
   h=$(make_home retired)
   ln -s "$ROOT_DIR/templates/claude/skills/memorize" "$h/.agents/skills/memorize"
@@ -1738,6 +1761,7 @@ test_moskills_init_no_hooks_skips_git_hook
 test_moskills_init_with_hooks_preserves_existing_hook
 test_sync_restores_deleted_managed_file
 test_sync_removes_retired_managed_files
+test_sync_retire_skips_paths_outside_the_project
 test_notice_reports_outdated_project
 test_notice_reports_plugin_older_than_project
 test_notice_is_silent_when_current

@@ -124,6 +124,12 @@ Commands:
   trace   [--port <n>|hook|emit|list|clear|demo]
                                             Realtime n8n-style Flow webview of agent
                                             and moskills steps (127.0.0.1 only).
+  fleet sync --registry <file|git URL> [--dry-run] [--only owner/name]
+                                            For each project of moskills-fleet.json that
+                                            is behind the npm latest moskills, sync in a
+                                            cache clone and open one pull request. Never
+                                            merges, never touches your clones.
+  fleet schedule --registry <git URL>       Daily systemd user timer for fleet sync.
 
 Other agents (Antigravity, Codex, OpenCode):
   setup   [--yes]        Guided first run: link agents, replace old copies,
@@ -402,13 +408,27 @@ ensure_block() { # $1 = file, $2 = block function, $3 = 1 to create the file whe
 # Remove managed files an older version installed that this version no longer
 # ships. Only unedited files go (their checksum still matches the manifest);
 # edited ones stay with a warning.
+# The project supplies .manifest.sum: never follow one of its lines out of the project.
+# 0 when $2 is a path under a managed folder, with no "..", and no link on the way.
+safe_managed_dest() { # $1 = target, $2 = path from .manifest.sum
+  case "/$2/" in //*|*/../*) return 1 ;; esac
+  case "$2" in .claude/*|.agents/*|.opencode/*) ;; *) return 1 ;; esac
+  sm_p=$1; sm_rest=$2
+  while :; do
+    sm_p="$sm_p/${sm_rest%%/*}"
+    [ -L "$sm_p" ] && return 1
+    case "$sm_rest" in */*) sm_rest=${sm_rest#*/} ;; *) return 0 ;; esac
+  done
+}
+
 retire_managed() { # $1 = target
   t=$1
   [ -f "$t/$SUM_FILE" ] || return 0
   current=$(managed_pairs | awk -F'|' '{print $2}')
   while IFS= read -r line; do
     sum=${line%%  *}; dest=${line#*  }
-    [ -n "$dest" ] && [ -f "$t/$dest" ] || continue
+    safe_managed_dest "$t" "$dest" || continue
+    [ -f "$t/$dest" ] || continue
     printf '%s\n' "$current" | grep -Fxq -- "$dest" && continue
     if [ "$(sha "$t/$dest")" = "$sum" ]; then
       rm "$t/$dest"
@@ -597,6 +617,7 @@ drift_lines() { # $1 = target
     while IFS= read -r line; do
       expected=${line%%  *}
       dest=${line#*  }
+      safe_managed_dest "$t" "$dest" || continue
       if [ ! -f "$t/$dest" ]; then printf 'missing %s\n' "$dest"
       elif [ "$(sha "$t/$dest")" != "$expected" ]; then printf 'edited %s\n' "$dest"
       fi
@@ -1916,6 +1937,9 @@ case "$CMD" in
   driver)
     command -v node >/dev/null 2>&1 || die 'driver needs Node.js 18+'
     exec node "$SCRIPT_DIR/lib/driver.cjs" "$@" ;;
+  fleet)
+    command -v node >/dev/null 2>&1 || die 'fleet needs Node.js 18+'
+    exec node "$SCRIPT_DIR/lib/fleet.cjs" "$@" ;;
 esac
 TARGET=$(pwd)
 FORCE=0
