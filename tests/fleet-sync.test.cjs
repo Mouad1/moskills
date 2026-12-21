@@ -701,10 +701,8 @@ test('a record that cannot be read is an error', t => {
   assert.match(r.stdout, /Mouad1\/noversion\s+error: \.moskills\.json has no valid version/);
 });
 
-test('lock folder without an owner', t => { // MSK-058
-  const fx = fixture(t);
-  const { bare } = remote(fx, 'Mouad1/demo');
-  registry(fx, [{ repo: 'Mouad1/demo' }]);
+// A PATH with the tools of the runner but no flock, as on macOS.
+function noFlockPath(fx) {
   const noFlock = path.join(fx.dir, 'noflock');
   fs.mkdirSync(noFlock);
   for (const tool of ['git', 'sh', 'sed', 'awk', 'grep', 'mkdir', 'cat', 'cp', 'rm', 'rmdir', 'chmod', 'mv', 'dirname',
@@ -715,6 +713,14 @@ test('lock folder without an owner', t => { // MSK-058
   }
   fs.copyFileSync(path.join(fx.bin, 'gh'), path.join(noFlock, 'gh'));
   fs.chmodSync(path.join(noFlock, 'gh'), 0o755);
+  return noFlock;
+}
+
+test('lock folder without an owner', t => { // MSK-058
+  const fx = fixture(t);
+  const { bare } = remote(fx, 'Mouad1/demo');
+  registry(fx, [{ repo: 'Mouad1/demo' }]);
+  const noFlock = noFlockPath(fx);
   const lockDir = path.join(fx.cache, 'fleet', '.lock.d');
   fs.mkdirSync(lockDir, { recursive: true });
   const r = sync(fx, [], { PATH: noFlock });
@@ -743,28 +749,40 @@ test('time limit stops the helpers of sync', t => {
   assert.equal(remoteRef(fx, bare), null);
 });
 
-test('a run killed during sync blocks the next run nowhere', async t => { // MSK-057
-  const fx = fixture(t);
-  const { bare } = remote(fx, 'Mouad1/demo');
-  registry(fx, [{ repo: 'Mouad1/demo' }]);
-  const marker = path.join(fx.dir, 'in-sync.pid');
-  const slow = path.join(fx.dir, 'slow-moskills');
-  fs.writeFileSync(slow, `#!/bin/sh\necho $$ > "${marker}"\nexec sleep 300\n`, { mode: 0o755 });
-  const child = spawn(process.execPath, [FLEET, 'sync', '--registry', fx.registry],
-    { env: { ...fx.env, MOSKILLS_FLEET_MOSKILLS: slow }, stdio: 'ignore', detached: true });
-  for (let i = 0; i < 300 && !fs.existsSync(marker); i++) await new Promise(r => setTimeout(r, 100));
-  assert.ok(fs.existsSync(marker), 'the run reached sync');
-  // As systemd stops a unit: every process of the run dies.
-  const helper = Number(fs.readFileSync(marker, 'utf8'));
-  for (const g of [child.pid, helper]) { try { process.kill(-g, 'SIGKILL'); } catch {} }
-  await new Promise(r => (child.exitCode !== null || child.signalCode) ? r() : child.on('exit', r));
-  const wc = workClone(fx, 'Mouad1/demo');
-  assert.equal(git(wc, ['worktree', 'list'], fx.env).split('\n').length, 2, 'the killed run left its worktree');
-  const r = sync(fx);
-  assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.ok(remoteRef(fx, bare));
-  assert.equal(git(wc, ['worktree', 'list'], fx.env).split('\n').length, 1);
-});
+for (const withFlock of [true, false]) {
+  const name = `a run killed during sync blocks the next run nowhere (${withFlock ? 'flock' : 'lock folder'})`;
+  test(name, { skip: withFlock && !hasFlock && 'no flock' }, async t => { // MSK-057
+    const fx = fixture(t);
+    const { bare } = remote(fx, 'Mouad1/demo');
+    registry(fx, [{ repo: 'Mouad1/demo' }]);
+    const extra = withFlock ? {} : { PATH: noFlockPath(fx) };
+    const marker = path.join(fx.dir, 'in-sync.pid');
+    const slow = path.join(fx.dir, 'slow-moskills');
+    fs.writeFileSync(slow, `#!/bin/sh\necho $$ > "${marker}"\nexec sleep 300\n`, { mode: 0o755 });
+    const child = spawn(process.execPath, [FLEET, 'sync', '--registry', fx.registry],
+      { env: { ...fx.env, ...extra, MOSKILLS_FLEET_MOSKILLS: slow }, stdio: 'ignore', detached: true });
+    for (let i = 0; i < 300 && !fs.existsSync(marker); i++) await new Promise(r => setTimeout(r, 100));
+    assert.ok(fs.existsSync(marker), 'the run reached sync');
+    // As systemd stops a unit: every process of the run dies.
+    const helper = Number(fs.readFileSync(marker, 'utf8'));
+    for (const g of [child.pid, helper]) { try { process.kill(-g, 'SIGKILL'); } catch {} }
+    await new Promise(r => (child.exitCode !== null || child.signalCode) ? r() : child.on('exit', r));
+    const wc = workClone(fx, 'Mouad1/demo');
+    assert.equal(git(wc, ['worktree', 'list'], fx.env).split('\n').length, 2, 'the killed run left its worktree');
+    let r = sync(fx, [], extra);
+    if (!withFlock) {
+      // The lock folder is never taken over (MSK-058): the run names it, a person removes it.
+      assert.equal(r.status, 1, r.stderr + r.stdout);
+      const m = /stale lock: remove (\S+)/.exec(r.stderr);
+      assert.ok(m, r.stderr);
+      fs.rmSync(m[1], { recursive: true, force: true });
+      r = sync(fx, [], extra);
+    }
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.ok(remoteRef(fx, bare));
+    assert.equal(git(wc, ['worktree', 'list'], fx.env).split('\n').length, 1);
+  });
+}
 
 test('registry checks survive a NUL', () => {
   const { checkEntries } = require(FLEET);
