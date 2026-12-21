@@ -92,6 +92,10 @@ git commit -> .git/hooks/pre-commit -> agent-guard.sh of the moskills install ->
 
 The hook checks staged files for conflict markers and selected risky placeholder phrases. It also enforces the run-proof gate: a commit is refused while a staged file in a run's scope has missing, failed, or stale proof. It does not replace `/gatekeeper`; it is a last local guard before commit. In a checkout without `.moskills.json` the hook checks nothing.
 
+## Upgrading many projects
+
+`moskills fleet sync` opens one pull request for each project of a list that is behind the npm `latest` version. See "Many projects: fleet sync" in `docs/install.md`.
+
 ## Handoff
 
 Use `/handoff` when another agent may need to continue the work. It writes goal, decisions, changed files, commands run, blockers, and next steps into durable context.

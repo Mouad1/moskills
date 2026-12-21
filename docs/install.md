@@ -197,6 +197,74 @@ install whatever branch happens to be checked out. The session-start notice,
 other than GitHub, with the commands to switch back. Set
 `MOSKILLS_LOCAL_PLUGIN=1` to silence that warning while you develop on purpose.
 
+## Many projects: fleet sync
+
+A project that tracks `.claude/` in git changes its standard version only by
+`moskills sync` and a commit. With many projects, `moskills fleet sync` does
+that work on one server and opens one pull request for each project. The merge
+stays your decision.
+
+1. Make a private git repository with one file, `moskills-fleet.json`:
+
+   ```json
+   {
+     "version": 1,
+     "projects": [
+       { "repo": "owner/api" },
+       { "repo": "owner/web", "base": "develop" },
+       { "repo": "owner/old-tool", "sync": false },
+       { "path": "/home/me/projects/local-only" }
+     ]
+   }
+   ```
+
+   | Field | Meaning | Default |
+   | --- | --- | --- |
+   | `repo` | `owner/name` on `github.com` | one of `repo` or `path` |
+   | `base` | The branch that the pull request goes to | the default branch |
+   | `sync` | `false`: report only, never a pull request | `true` |
+   | `path` | A local clone with no remote: report only | none |
+
+2. On the server, sign in to GitHub with a fine-grained token. Give it these
+   repositories only, with Contents and Pull requests write and no Workflows
+   permission.
+
+   ```sh
+   gh auth login --with-token < token-file
+   ```
+
+3. Try it, with no push and no pull request:
+
+   ```sh
+   npx -y moskills@latest fleet sync --registry https://github.com/owner/fleet.git --dry-run
+   ```
+
+4. Run it each day (Linux, systemd):
+
+   ```sh
+   npx -y moskills@latest fleet schedule --registry https://github.com/owner/fleet.git
+   loginctl enable-linger
+   ```
+
+Each run gets moskills from npm, and works only when that install is the npm
+`latest` version. For each project it prints one line:
+
+| Line | Meaning |
+| --- | --- |
+| `pull request #N: vX -> vY` | A new pull request. `needs decision` follows when you edited a managed file: the pull request is a draft and its text shows the diff |
+| `pull request open #N` | The pull request of this version waits for you |
+| `merged #N, base still vX` | The base branch does not show the merge yet |
+| `declined vY (#N)` | You closed that pull request. The next version gets a new one |
+| `branch without pull request: …` | Delete the branch it names to retry |
+| `current vX` / `project newer: …` | Nothing to do |
+| `not installed` | The base branch has no `.moskills.json`. The job never runs `init` |
+| `behind: vX -> vY (sync off)` / `report only: vX (no remote)` | Report only |
+| `error: …` | The run continues with the next project and exits 1 at the end |
+
+The log of the last run is in `~/.cache/moskills/fleet/last-run.log`. Two
+servers with the same registry do not open two pull requests: the branch name
+holds the version, and the push refuses an existing branch.
+
 ## OpenCode V2
 
 OpenCode V2 discovers project commands in `.opencode/commands/`, local plugins

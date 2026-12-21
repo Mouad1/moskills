@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 
 const input = process.argv.slice(2);
 const args = [];
-const helper = ['evolvebook', 'evolvebooks', 'run-state', 'dashboard', 'trace', 'design', 'commit-gate', 'visual-flag', 'ste-lint', 'release-notes', 'secret-scan', 'driver'].includes(input[0]);
+const helper = ['evolvebook', 'evolvebooks', 'run-state', 'dashboard', 'trace', 'design', 'commit-gate', 'visual-flag', 'ste-lint', 'release-notes', 'secret-scan', 'driver', 'fleet'].includes(input[0]);
 let verbose = false;
 for (let i = 0; i < input.length; i++) {
   if (helper) args.push(input[i]);
@@ -37,6 +37,7 @@ const help = `moskills — structured agent work, short answers.
   moskills evolvebook <command> Create, use, link, or export a recurring-job guide.
   moskills dashboard [--panels <dir>]  Local dashboard of plug-in panels (127.0.0.1 only).
   moskills trace [--port <n>]  Realtime n8n-style Flow webview of agent and moskills steps.
+  moskills fleet <sync|schedule> --registry <file|git URL>  One pull request per project that is behind npm latest.
   moskills plugin-autoupdate [--check]  Configure or inspect Claude plugin updates.
 
 Options: --target <path>, --no-hooks (install no Git hook), --force, --verbose.
@@ -75,7 +76,8 @@ if (!['init', 'sync', 'doctor', 'notice', 'version', 'version-check', 'status', 
 }
 // sync --local changes no tracked file, so it takes no option to save and prints its own line.
 const localSync = command === 'sync' && args.includes('--local');
-if (['init', 'sync'].includes(command) && !localSync && !args.includes('--agents')) args.push('--agents');
+// A new npm install turns on the other agents. A sync keeps the choice saved in .moskills.json.
+if (command === 'init' && !args.includes('--agents')) args.push('--agents');
 const shell = findShell();
 if (!shell) {
   process.stderr.write(NO_SHELL);
