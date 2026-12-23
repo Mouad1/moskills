@@ -95,18 +95,27 @@ Neither is another agent. They are saved records that agents and people can insp
 
 ```mermaid
 flowchart LR
-    Work["Agent performs a scoped task"] --> Proof["Checks produce evidence"]
+    Work["Agent performs a scoped task"] --> Proof["Checks produce evidence<br/>(red → green + --shot images)"]
     Proof --> Record[("Shared run record")]
     Record --> Progress["Finished and Still not done"]
     Record --> Next["Coordinator chooses next ready task"]
     Record --> Resume["A future session resumes unfinished work"]
+    Record --> Fence["SHA-256 trust fence<br/>(context --event / --fenced)"]
+    Fence --> Agent["Agent prompt context<br/>(data vs directives)"]
     Change["Code or agreed scope changes"] --> Stale["Affected evidence becomes stale"]
     Stale --> Record
 ```
 
 For example, run state says "expired reset links are rejected." Evidence points
-to an observed test proving that behavior for the version of code checked. An
-agent's claim that it works is not sufficient.
+to an observed test proving that behavior for the checked code. `run-state wrap`
+also keeps `red` metadata (`seen failing: yes`) when a check failed before
+passing on the same command, with secrets redacted from the saved tail. Passing
+visual proof (`visual-<task>`) requires a real, fresh, non-blank screenshot via
+`--shot`. `lib/image-check.cjs` checks each shot with bounded PNG decoding and
+stores shot hashes in `metadata.shots` so proofs stay portable. Context hooks
+for Claude Code, OpenCode, and Antigravity wrap project notes and run fields in
+a 20-hex SHA-256 trust fence. Trusted CLI directives stay outside the fence. An
+agent's bare claim that it works is not sufficient.
 
 When code changes, affected evidence becomes stale. The corresponding check
 returns to Still not done until it runs again. History stays visible, so people

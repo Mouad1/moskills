@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Hardened visual proof check (`lib/image-check.cjs`, `--shot`, `--blank-ok`):** passing `visual-<task>` checks in `moskills run-state ingest-evidence` now require at least one real, fresh screenshot via `--shot <path.png>`. The zero-dependency decoder validates PNG (including color type 3 palettes), JPEG, WebP, and GIF headers, bounds PNG inflation against decompression bombs, rejects tiny (<200×200px), stale, or monochrome blank PNGs unless `--blank-ok "<reason>"` is given, and stores shot hashes in `metadata.shots` so proofs remain portable even if the screenshot file is later deleted. Existing pre-upgrade visual records stay valid on read.
+- **Red-proof history (`seen failing: yes|never`):** `moskills run-state wrap` preserves `red` metadata inside `<checkId>.json` when a real failure (exit 1–125, excluding exit 126 or higher and spawn errors) precedes a passing run of the same task, check ID, and command, redacting secrets from the saved output tail and command via `redactText` in `lib/trace.cjs`. The proof brief reports `seen failing: yes` or `seen failing: never` per wrapped check.
+- **SHA-256 context trust fences (`lib/trust-fence.cjs`, `context --fenced`):** `moskills context --event` and `moskills context --fenced` (now used by Claude Code, OpenCode, and Antigravity hooks) wrap untrusted project notes and run fields in a 20-hex SHA-256 fence while keeping trusted CLI directives (`Record proof:`, `No run yet:`, driver routing, `Next step:`) outside the fence. `templates/managed/delegation.md` and `/council-loop` also mark repository text as untrusted data.
+- **Strict CLI flag validation and `lib/skill-lint.cjs`:** `moskills run-state` validates flags strictly before `--` against an authoritative `COMMAND_SPECS` table, exits 1 before mutating state on typos with a closest-match suggestion, and documents all supported flags in `--help`. `tests/cli-docs.test.cjs` checks shipped skills, managed rules, and docs for CLI drift and security hygiene (hidden Unicode characters, permission-bypass flags, prompt-injection phrases, and skill pipe-to-shell commands).
+- **Finished-product and must-not-break checklists:** `/preview`, `builder-check.md`, and `/align-intent` now check project specs for reload persistence, empty states, failure recovery, repeated-action safety, fresh-clone setup, and one domain-critical **Must not break** rule in `docs/rules.md`.
+
 ## 0.13.0
 
 ### Added

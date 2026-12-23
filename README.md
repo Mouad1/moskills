@@ -14,6 +14,19 @@ It works as a Claude Code plugin. OpenCode V2 gets native commands and a plugin.
 
 ![How a task moves through moskills, and what starts each skill](docs/diagrams/moskills-flow.png)
 
+## Before and after: what actually happens
+
+Each guard stops a real way AI coding sessions break down.
+
+| Guard | Before | After |
+|---|---|---|
+| **Visual proof (`--shot`)** | An agent claims it checked the UI with no image, an old image, or a blank crash screen. | The gate rejects missing, stale, blank, transparent, or fake images. moskills saves only the image hash, so proof stays portable. |
+| **Red-first test proof** | An agent runs a trivial check like `true`, and every task still looks green. | `run-state wrap` tracks prior real failures and prints `seen failing: yes` or `never`. It also scrubs secrets before saving. |
+| **SHA-256 trust fence** | Cloned `STATE.md` or `run.json` files mix hidden orders into the same prompt block as trusted commands. | Context hooks lock project text inside a unique SHA-256 fence across Claude Code, OpenCode, and Antigravity. Trusted commands stay outside. |
+| **Strict CLI and skill lint** | A flag typo like `--autocomplete` exits zero without finishing the task, and docs drift from code. | Unknown flags fail before changing state and suggest the closest flag. Automated lint checks shipped skills and docs for drift and hidden hazards. |
+| **Finished-product spec check** | Project specs cover the happy path only and miss reload, empty states, retries, or setup errors. | `/preview` and the independent builder check those five edge cases and require one "Must not break" rule before coding. |
+| **Git commit gate** | Code changes after a test runs, and stale work reaches Git. | The Git pre-commit hook checks staged files against recorded proof and blocks the commit until checks pass again. |
+
 ## Install
 
 **Claude Code**, inside Claude Code:
@@ -50,10 +63,10 @@ Run `init` once per project. Then ask the agent: "Build this feature" or "Fix th
 
 | Starts | Skill | What it does |
 |---|---|---|
-| Always on (hooks) | Context | Puts the scope and the next step into every prompt and after compaction. |
+| Always on (hooks) | Context | Puts the scope (SHA-256 fenced as data) and the next step into every prompt and after compaction. |
 | Always on (hooks) | Commit gate | Refuses `git commit` when a proof is missing, failed or stale. |
 | Always on (hooks) | Version notice | Says at session start when a newer moskills exists. |
-| Always on (hooks) | Visual flag | Marks a task after a UI edit. A screenshot or your look is then required. |
+| Always on (hooks) | Visual flag | Marks a task after a UI edit. A verified `--shot` screenshot or your look is then required. |
 | Agent picks it | `/preview` | Turns a vague idea into a spec and a one-page PRD that you approve. |
 | Agent picks it | `/align-intent` | Fixes the goal, scope, success criteria and rule IDs before code. |
 | Agent picks it | `/tdd` | Writes a failing test, then the code, and records the proof. |

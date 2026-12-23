@@ -1,6 +1,6 @@
 # Security baseline
 
-moskills adds three layers against the holes that AI-written code ships most often. These are secrets in the repository, entry points without server checks, and input that becomes a command. Each layer works without the agent having to remember a checklist.
+moskills adds five layers against the holes that AI-written code and untrusted repositories introduce most often. These are secrets in the repository, entry points without server checks, input that becomes a command, prompt injection in project notes, and poisoned skill files. Each layer works without the agent having to remember a checklist.
 
 ```mermaid
 flowchart LR
@@ -9,15 +9,21 @@ flowchart LR
   T -->|detects behavior holes| G[gatekeeper and CI]
   W --> S["Secret check<br/>(git pre-commit)"]
   S -->|refuses the commit| C[git history stays clean]
+  N["Project notes<br/>(STATE.md, run goal)"] --> F["SHA-256 trust fence<br/>(context --fenced / --event)"]
+  F -->|marks data, not orders| A[Agent context]
+  K["Shipped skills & docs"] --> L["Skill & CLI-doc lint<br/>(lib/skill-lint.cjs)"]
+  L -->|blocks unsafe text| G
 ```
 
-Labels: the rules stop a hole before the code exists. The abuse-case tests catch what the running code allows. The secret check refuses a commit that adds a key, because a pushed key must be rotated.
+Labels: the rules stop a hole before the code exists. The abuse-case tests catch what the running code allows. The secret check refuses a commit that adds a key, because a pushed key must be rotated. The trust fence separates untrusted project data from trusted CLI directives. The skill lint blocks hidden control characters, bypass switches, and injection phrases in skills.
 
 | Layer | Prevents | Detects | Runs on its own | Lasts |
 | --- | --- | --- | --- | --- |
 | Abuse-case tests | – | behavior holes | in CI and gatekeeper | yes |
 | Security rules | yes | – | every session | yes |
 | Secret check | irreversible leaks | yes | every commit | yes |
+| Context trust fence | prompt injection from notes | – | Claude, OpenCode, Antigravity hooks | yes |
+| Skill & CLI-doc lint | poisoned skills and doc drift | yes | in CI (`npm test`) | yes |
 
 ## 1. Security rules (managed standard)
 
@@ -54,3 +60,22 @@ The Git pre-commit guard (`agent-guard.sh`, run from the moskills install) runs 
 `moskills doctor` prints `lock secret-scan: hard (git pre-commit, built-in)` when the guard runs, or `missing` with the fix. It fails when an env file tracked by git holds a secret value, and warns when `.env` is not ignored.
 
 When the check finds a key that was already pushed, rotate the key first. Deleting it from git history does not revoke it.
+
+## 4. Context trust fence (`lib/trust-fence.cjs`)
+
+A cloned repository can carry hostile text inside `.claude/STATE.md`, `tasks/todo.md`, or a run goal.
+
+- `moskills context --event <name>` and `moskills context --fenced` wrap project data inside begin and end lines carrying a 20-hex SHA-256 hash of that text.
+- Trusted CLI directives (`Record proof:`, `No run yet:`, driver routing, and `Next step:`) stay outside the fence.
+- Claude Code, OpenCode, and Antigravity hooks all receive fenced project data. Without Node.js, the shell falls back to a fixed untrusted-data label.
+- `templates/managed/delegation.md` and `/council-loop` instruct reviewers to treat repository text as data and report embedded orders as findings.
+- A fence guides a cooperating model; it is not a sandbox.
+
+## 5. Skill and CLI-doc lint (`lib/skill-lint.cjs`)
+
+`tests/cli-docs.test.cjs` runs in `npm test` and checks every shipped skill, managed rule, and doc file.
+
+- It rejects hidden zero-width, bidirectional-control, and Unicode tag characters.
+- It rejects permission-bypass switches and prompt-injection override phrases.
+- It rejects pipe-to-shell downloads inside skill files.
+- It checks every `moskills` and `run-state` command and flag in code spans and shell blocks against the CLI's own `COMMAND_SPECS` table.
