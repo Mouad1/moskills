@@ -17,7 +17,7 @@ Primary goal: Validate work before completion.
 2. Re-run a check only when the brief marks it stale, failing, or missing. Use the brief's re-run command (`run-state wrap --task <id> --auto-complete -- <command>` for a behavior check). A check marked current already passed; do not re-run it. If you re-ran anything, run `run-state done` once more and report from that new brief.
 3. When an evolvebook is active, include its `check.md` for items the brief does not cover. Do not re-run a check the brief marks current.
 4. Record the human gate with `run-state accept --by <name>` only after the user explicitly approves. Never accept for them.
-   - When the brief says that visual proof is missing, look at the changed screens: a screenshot or the running app. Then record the proof with the ingest command from the brief.
+   - When the brief says that visual proof is missing, capture a fresh screenshot of the changed UI. Then record the proof with `--shot <screenshot.png>` using the ingest command from the brief.
 5. Compare the brief with the acceptance criteria. Record each gate as `passed`, `failed`, `unknown`, or `not applicable`, with evidence or a reason and next action. Current proof is a passed behavior gate.
 6. If a required gate is failed or unknown, including requested human validation still pending, report **Still not done**. Optional unavailable checks remain explicit limitations. Never count unknown as passed.
 7. Update `Validation History` in `.claude/STATE.md` from the brief. Do not edit inside the generated Run proof block; it already holds the automated results.

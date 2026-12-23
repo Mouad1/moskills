@@ -18,6 +18,7 @@ Primary goal: Ensure agreement before coding.
 5. Write the logic model.
 6. For non-trivial work with success criteria that a command can check, use the rules in `docs/rules.md`:
    - Find the rules that this work must prove. When a success criterion has no rule, propose a draft row and ask the user to accept it.
+   - Name one domain-critical **Must not break** rule in `docs/rules.md` with its verification check.
    - Start a run once: `run-state init --goal "<goal>" --scope <files> --tasks "<t1>,<t2>" --rules <BR-001,BR-002>`. Skip this when a run exists.
    - Link each task to the rules it proves: `run-state link --task <id> --rules <ids>`.
    - When tasks touch different files, give each task its own files: `run-state scope --task <id> --files <a.js,b.js>`. Then an edit for one task does not make the proof of another task stale.

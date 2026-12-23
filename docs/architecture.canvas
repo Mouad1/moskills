@@ -46,9 +46,9 @@
       "x": 0,
       "y": 920,
       "width": 330,
-      "height": 170,
+      "height": 190,
       "color": "3",
-      "text": "## Behavior / visual / code\n\nObserved checks and independent findings.\n\nRequired failures and unknowns block acceptance."
+      "text": "## Behavior / visual / code\n\nObserved checks (red → green), real --shot screenshots, and independent findings.\n\nRequired failures and unknowns block acceptance."
     },
     {
       "id": "human",
@@ -76,9 +76,19 @@
       "x": 570,
       "y": 690,
       "width": 330,
-      "height": 170,
+      "height": 190,
       "color": "6",
-      "text": "## Evidence: the proof\n\nTests, screenshots, review findings and explicit acceptance.\n\nCode changes reopen checks whose proof is stale."
+      "text": "## Evidence: the proof\n\nTests (with seen-failing red history), validated --shot images, review findings and explicit acceptance.\n\nCode changes reopen checks whose proof is stale."
+    },
+    {
+      "id": "trust_fence",
+      "type": "text",
+      "x": -480,
+      "y": 230,
+      "width": 330,
+      "height": 190,
+      "color": "3",
+      "text": "## SHA-256 trust fence & lint\n\nContext hooks fence untrusted project notes and run fields separately from trusted CLI directives.\n\nStrict CLI flags and skill-lint guard docs and skills in CI."
     },
     {
       "id": "ui",
@@ -247,6 +257,15 @@
       "toSide": "right",
       "label": "Test available foundation",
       "color": "5"
+    },
+    {
+      "id": "trust-fence-plan",
+      "fromNode": "trust_fence",
+      "fromSide": "right",
+      "toNode": "plan",
+      "toSide": "left",
+      "label": "Fence untrusted notes",
+      "color": "3"
     }
   ]
 }

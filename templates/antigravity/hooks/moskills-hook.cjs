@@ -324,7 +324,7 @@ function handleSessionStart(payload) {
   });
   const messages = [];
   if (process.env.MOSKILLS_NO_CONTEXT !== '1') {
-    const ctx = runCli(project, ['context', '--target', project]);
+    const ctx = runCli(project, ['context', '--fenced', '--target', project]);
     if (ctx.ok && ctx.stdout.trim()) {
       messages.push(ctx.stdout.trim());
       appendTrace(project, {
@@ -346,7 +346,7 @@ function handlePreInvocation(payload) {
   if (process.env.MOSKILLS_NO_CONTEXT === '1') return {};
   const project = projectDir(payload);
   const sid = payload.conversationId || payload.sessionId || 'antigravity';
-  const ctx = runCli(project, ['context', '--target', project]);
+  const ctx = runCli(project, ['context', '--fenced', '--target', project]);
   if (ctx.ok && ctx.stdout.trim()) {
     appendTrace(project, {
       sessionId: sid, category: 'hook', kind: 'hook.context', status: 'ok',

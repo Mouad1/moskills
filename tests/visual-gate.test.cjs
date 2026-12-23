@@ -7,7 +7,41 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
+
+function writeRealPng(filePath) {
+  const width = 200;
+  const height = 200;
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    crcTable[n] = c >>> 0;
+  }
+  const chunk = (type, data) => {
+    const t = Buffer.from(type, 'latin1');
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+    const body = Buffer.concat([t, data]);
+    let c = 0xffffffff;
+    for (let i = 0; i < body.length; i++) c = crcTable[(c ^ body[i]) & 0xff] ^ (c >>> 8);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE((c ^ 0xffffffff) >>> 0, 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const off = y * (width * 3 + 1) + 1;
+    for (let x = 0; x < width; x++) {
+      raw[off + x * 3] = (x + y) & 255;
+      raw[off + x * 3 + 1] = (y * 2) & 255;
+      raw[off + x * 3 + 2] = 120;
+    }
+  }
+  fs.writeFileSync(filePath, Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
 const root = path.resolve(__dirname, '..');
 const cli = path.join(root, 'moskills');
 const rs = path.join(root, 'lib/run-state-cli.cjs');
@@ -47,14 +81,16 @@ test('require-visual blocks done until visual proof covers the UI files', () => 
   assert.match(blocked.stdout, /task-1.*visual/i);
   assert.match(blocked.stdout, /src\/App\.tsx/);
   assert.match(blocked.stdout, /ingest-evidence --check visual-task-1/);
-  run(dir, ['ingest-evidence', '--check', 'visual-task-1', '--source', 'screenshot', '--files', 'src/App.tsx']);
+  writeRealPng(path.join(dir, 'shot.png'));
+  run(dir, ['ingest-evidence', '--check', 'visual-task-1', '--source', 'screenshot', '--files', 'src/App.tsx', '--shot', 'shot.png']);
   run(dir, ['done']);
 });
 
 test('visual proof goes stale when the UI file changes again', () => {
   const dir = project('stale');
   run(dir, ['require-visual', '--task', 'task-1', '--files', 'src/App.tsx']);
-  run(dir, ['ingest-evidence', '--check', 'visual-task-1', '--source', 'screenshot', '--files', 'src/App.tsx']);
+  writeRealPng(path.join(dir, 'shot.png'));
+  run(dir, ['ingest-evidence', '--check', 'visual-task-1', '--source', 'screenshot', '--files', 'src/App.tsx', '--shot', 'shot.png']);
   run(dir, ['done']);
   fs.writeFileSync(path.join(dir, 'src/App.tsx'), 'export const App = () => "changed";\n');
   assert.match(run(dir, ['done'], 1).stdout, /visual/i);
