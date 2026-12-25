@@ -13,6 +13,7 @@ Users describe work in ordinary language. Select relevant capabilities automatic
 | Unfamiliar modules, boundaries, or several files | System map |
 | New behavior or changed behavior | TDD where useful |
 | Bug, failed check, or unexpected behavior | Diagnose |
+| Review a diff, branch or pull request for bugs | `/diff-review` for one review. Use `/council-loop` for requested consensus across providers. |
 | Meaningful progress or context change | Checkpoint |
 | "Is the module done?", "is X done?", "can we ship?", or other work ready for verification | Gatekeeper skill. Invoke it; do not answer from the Run proof block or run-state alone |
 | Significant decision or implementation | Project DNA |

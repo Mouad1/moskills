@@ -166,3 +166,46 @@ test('managed sections send done and resume phrases to the skills', () => {
   assert.match(hook, /gatekeeper skill/);
   assert.match(hook, /handoff skill/);
 });
+
+test('diff-review covers one review and leaves completion to gatekeeper', () => {
+  assertTrigger(SK('diff-review'), ['review this diff', 'review a supplied patch', 'bugs could still slip through', 'gatekeeper', 'council-loop']);
+  const skill = fs.readFileSync(path.join(root, SK('diff-review')), 'utf8');
+  for (const phrase of ['diff-report', 'file:line', 'untrusted', 'read-only', 'Regression test', 'contract check diff-review']) {
+    assert.ok(skill.includes(phrase), phrase);
+  }
+  const plugin = require('../.claude-plugin/plugin.json');
+  assert.ok(plugin.skills.includes('./templates/claude/skills/diff-review'));
+  assert.ok(!fs.existsSync(path.join(root, 'templates/claude/commands/diff-review.md')));
+  for (const dir of plugin.commands) {
+    for (const skillDir of plugin.skills) {
+      const command = path.join(root, dir, path.basename(skillDir) + '.md');
+      assert.ok(!fs.existsSync(command), command + ' shadows a plugin skill');
+    }
+  }
+});
+
+test('skill-size inventories every installed skill once, separates frontmatter and enforces a chosen budget', () => {
+  const { spawnSync } = require('node:child_process');
+  const cli = path.join(root, 'evals/skill-size.cjs');
+  const run = (...args) => spawnSync(process.execPath, [cli, '--json', ...args], { encoding: 'utf8' });
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const { skills, totals } = JSON.parse(result.stdout);
+  const installed = fs.readdirSync(path.join(root, 'templates/claude/skills'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  assert.deepEqual(skills.map(s => s.name).sort(), installed);
+  let bytes = 0;
+  for (const row of skills) {
+    const source = fs.readFileSync(path.join(root, SK(row.name)), 'utf8');
+    const header = Buffer.from(source).subarray(0, row.frontmatter).toString();
+    assert.match(header, /^---\r?\nname: /);
+    assert.equal(header.match(/^---\r?\n/gm).length, 2);
+    assert.ok(header.endsWith('---\n') || header.endsWith('---\r\n'));
+    assert.equal(row.frontmatter + row.body, Buffer.byteLength(source));
+    bytes += row.frontmatter;
+  }
+  assert.equal(totals.frontmatter, bytes);
+  assert.equal(run('--max-frontmatter', String(bytes)).status, 0);
+  assert.equal(run('--max-frontmatter', String(bytes - 1)).status, 1);
+  assert.equal(run('--max-frontmatter', 'oops').status, 2);
+});

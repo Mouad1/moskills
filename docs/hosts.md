@@ -16,6 +16,23 @@ The Git pre-commit hook is the hard gate for every host. A host plugin can only
 soften the experience while that host runs. If the host plugin cannot start the
 moskills CLI, it fails open; the terminal commit still runs the hook.
 
+## Claude Code review check
+
+The plugin registers skills directly. A shortcut with the same name can hide the skill instructions.
+The plugin keeps the separate init, sync and doctor commands.
+
+To check the next standalone review reply, start Claude Code with the plugin installed and the following environment variable.
+
+```sh
+MOSKILLS_SKILL_CONTRACTS=1 claude
+```
+
+The `diff-review` skill registers a [one-time Stop hook](https://code.claude.com/docs/en/hooks#hooks-in-skills-and-agents).
+It reads only the final message from the hook event. If fields are missing, it requests one correction.
+The hook skips a continuation, never stores the message and stays off by default. It requires the Claude plugin root.
+For composite tasks or a custom output format, leave it off and check the standalone report separately.
+All hosts can use [the contract CLI](command-reference.md#skill-output-contracts).
+
 ## OpenCode V2
 
 Install the CLI once, then opt the project in:

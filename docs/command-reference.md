@@ -1,6 +1,6 @@
 # Command Reference
 
-moskills installs slash commands into `.claude/commands/`. Each command points to a matching skill in `.claude/skills/`. OpenCode V2 projects can also get native `.opencode/commands/` files with `moskills init --opencode`; see [agent hosts](hosts.md). Agents without slash commands (Antigravity, Codex) pick the same skills from their descriptions; see [Terminal commands](#terminal-commands-moskills-cli) for the `moskills` command itself.
+The Claude plugin registers skills directly. Project installs also include legacy shortcuts in `.claude/commands/`. OpenCode V2 projects can also get native `.opencode/commands/` files with `moskills init --opencode`; see [agent hosts](hosts.md). Agents without slash commands (Antigravity, Codex) pick the same skills from their descriptions; see [Terminal commands](#terminal-commands-moskills-cli) for the `moskills` command itself.
 
 ## /preview
 
@@ -176,13 +176,13 @@ Use during long work, after meaningful file changes, before context changes, or 
 Expected output:
 
 ```text
-Date:
-Working:
-Current:
-Blocker:
-Git Delta:
-Commands Run:
-Next:
+Date / scope:
+Changed files / why:
+Checks and observed evidence:
+Gates / review passes / unresolved findings:
+Finished:
+Still not done:
+Blocker / exact next action:
 ```
 
 Rules:
@@ -200,14 +200,12 @@ Use before saying work is done, fixed, complete, or ready.
 Expected output:
 
 ```text
-Intent Model Checked:
-Commands Run:
-Feedback Loops:
-Passing:
-Failing:
-Unknown:
-Regression Risk:
-Final Decision:
+Scope checked:
+Gates: behavior / visual / code / human (status, required?, evidence or reason)
+Finished:
+Still not done:
+Human Check: pending judgement, or none when no human check applies
+Limitations / next action:
 ```
 
 Rules:
@@ -216,6 +214,30 @@ Rules:
 - Compare observed results against the active intent model.
 - Report failing and unknown checks clearly.
 - Do not treat unknown checks as passing.
+
+## /diff-review
+
+Ask for a review of a patch, branch or PR. This skill reports regressions with a location, input, failure and proposed regression test.
+It edits files only when the user requests fixes. Use `/gatekeeper` for completion and `/council-loop` for consensus.
+
+```sh
+moskills run-state diff-report
+moskills run-state diff-report --base origin/main --json
+moskills run-state diff-report --base origin/main --pr --id checkout
+```
+
+- By default, the report lists staged, unstaged and non-ignored untracked paths under the project root.
+- Add `--base` to include branch changes since the merge base. Git uses local refs. The command never fetches.
+- Use `--pr` with `--base` to list only committed changes and check proof against HEAD blobs. Local edits stay private.
+  A check with no recorded hashes appears as `unbound` when it passes.
+  Line ending conversion and Git filters can change the bytes and make proof stale.
+- Without `--pr`, checks compare against the working tree, even for staged paths. The finished state applies only to the selected run.
+- The report uses the active run, then the newest. Select another with `--id`. With no run, proof is unknown.
+- Each file lists passing task checks that recorded its hash. A test may hash a file without exercising its behavior.
+  A stale or failing check no longer counts for any of its paths.
+- Inspect removed lines in tests, hooks and CI files. Check rollback for SQL and migration changes. These hints can include harmless edits.
+- The default Markdown omits command output, commands and acceptance names. Check paths and IDs before sharing. Add `--json` for automation.
+- Exit zero means the report ran. Use `run-state done` for the completion gate. Missing refs and invalid explicit run IDs fail.
 
 ## /council-loop
 
@@ -303,6 +325,16 @@ How it works:
 - Integrates cross-provider principles: Anthropic context-window economy (concise is key), OpenAI explicit delimiters and positive framing, and Gemini PTCF task decomposition.
 - Pairs the skill with a companion slash command (unless the skill is its own `/command`), tests for its description and primary goal, and three trigger cases: direct, indirect, and a neighbour it must stay quiet on.
 
+### Output
+
+```text
+Skill: <name> (<path to SKILL.md>)
+Baseline: <what the agent did wrong without it>
+Trigger cases: direct <passed>/<runs>, indirect <passed>/<runs>, neighbour quiet <passed>/<runs>
+Tests: <command> -> <pass/fail>
+Not verified: <what was not run, and why>
+```
+
 Rules:
 
 - See the complete [Skill Creation & Architecture Guide](writing-skills-guide.md) for lifecycle diagrams, section breakdown, and cross-provider details.
@@ -378,6 +410,17 @@ Scope: personal -> ~/.claude/CLAUDE.md
 Scope: stack or universal -> proposed change to moskills
 ```
 
+### Entry Format
+
+```markdown
+## YYYY-MM-DD — short title
+- Context: what was being done
+- Mistake: what went wrong or what the user corrected
+- Rule: imperative prevention rule
+- Seen: 1
+- Scope: project | stack | universal
+```
+
 Rules:
 
 - One imperative, testable rule per entry; raise `Seen` instead of duplicating.
@@ -393,13 +436,13 @@ Use before pausing, switching agents, or handing work back after a long session.
 Expected output:
 
 ```text
-Goal:
-Current State:
+Intended result:
+Branch / changed files:
+Prerequisites satisfied:
 Decisions:
-Files Changed:
-Commands Run:
+Commands run and observed evidence:
 Blockers:
-Next Steps:
+Exact next step:
 ```
 
 ## /project-dna
@@ -461,6 +504,48 @@ Rules:
 - The repeat check and the Done list are written by the helper, never by hand.
 - Nothing enters Examples, the Never list or the Toolbox without the user's yes.
 - Read and write only inside the Home and the project `.evolvebooks/`.
+
+## Skill output contracts
+
+Check one report, logic model or checkpoint entry. For a history file, pass just the new entry.
+The checker reads a file or standard input. It never writes the report or changes a run.
+
+```sh
+moskills contract list
+moskills contract show handoff
+moskills contract show diff-review --json
+moskills contract check handoff entry.md
+moskills contract check diff-review --json < review.md
+```
+
+All three commands accept `--json`. A valid report exits 0. Missing, duplicate or empty fields exit 1.
+Invalid arguments, unknown contracts and unreadable files exit 2. Diagnostics identify fields without printing report contents.
+
+Use the labels in each skill's template, with a value on the same line.
+The contracts for `align-intent`, `checkpoint`, `diagnose`, `gatekeeper`, `handoff`, `learn`, `shared-language`, `system-map` and `writing-skills` accept plain labels, bullets and bold labels.
+A lesson needs a positive `Seen` count. Its scope must be `project`, `stack`, `universal` or `personal`.
+Use `none` for an empty list and give the reason for an unknown result. Leave examples inside fenced code blocks.
+
+The `diff-review` contract takes plain lines only. For example, a review of a supplied patch can produce this report.
+
+```text
+Verdict: findings
+Scope: supplied shipping patch
+Limitations: no checkout or CI logs
+Finding: shipping.js:12
+Trigger: Order exactly 5000 cents of goods.
+Failure: The old comparison returned 0. The new comparison returns 399.
+Impact: The customer pays 399 cents for free shipping.
+Regression test: Assert a zero fee at 5000 cents.
+```
+
+Repeat the last five lines for every finding. Use `file:?` when line numbers are missing.
+For other verdicts, replace those five lines with one `Evidence:` line.
+Use `clear` after inspecting a change, `empty` for a verified zero diff, or `unavailable` for missing input.
+Name the missing input under `Limitations:` for an unavailable diff.
+
+A valid report can describe a failed check. The contract checks structure only. Use `moskills run-state done` for completion.
+See [agent hosts](hosts.md#claude-code-review-check) for the optional Claude check.
 
 ## Terminal commands (moskills CLI)
 
@@ -573,6 +658,7 @@ Run-State & Evidence Engine (verifiable progress; SHA-256 hashes detect changes 
 | `moskills run-state status --id <id>` | Print the same proof brief as `resume` and `done` (each check is current, or stale, failing, or missing with its re-run command) and refresh the Run proof block for the active run. Does not retarget the block and does not write `run.json` |
 | `moskills run-state accept --id <id> --by <user> [--notes <text>]` | Record human acceptance bound to current scope hashes |
 | `moskills run-state wrap --id <id> [--task <tid>] [--check <cid>] [--files <files>] [--auto-complete] [--silent] -- <command>` | Run a command, stream its output, and record it as evidence. Rejects unknown flags before `--` with a closest-match suggestion. Records red-proof history (`seen failing: yes\|never` in the proof brief, with secrets redacted) when a check fails before later passing with the same command |
+| `moskills run-state diff-report [--base <ref>] [--pr] [--id <id>] [--json]` | Compare changed paths with recorded check hashes. See [diff review](#diff-review). |
 | `moskills run-state impact --id <id> --files <files>` | List tasks and checks affected by changed files, including through imports |
 | `moskills run-state review --id <id> --task <tid> --passed <true\|false> [--findings <f1,f2>] [--by <name>]` | Record a review verdict against the task's review budget |
 | `moskills run-state auto-review --id <id> --task <tid> --cmd <cmd>` | Run a challenger check and record its verdict (exit 2 when the budget is exhausted) |

@@ -29,7 +29,7 @@ function pack(cwd) {
 function project(name) { const p = path.join(scratch, name); fs.mkdirSync(p); return p; }
 function assertSetup(p) {
   assert.equal(JSON.parse(fs.readFileSync(path.join(p, '.moskills.json'))).agents, true);
-  for (const f of ['AGENTS.md', 'CLAUDE.md', '.agents/skills/diagnose/SKILL.md', '.claude/standard/base.md'])
+  for (const f of ['AGENTS.md', 'CLAUDE.md', '.agents/skills/diagnose/SKILL.md', '.agents/skills/diff-review/SKILL.md', '.claude/standard/base.md'])
     assert.ok(fs.statSync(path.join(p, f)).isFile(), f);
   assert.equal(fs.lstatSync(path.join(p, '.agents/skills/diagnose')).isSymbolicLink(), false);
 }
@@ -41,7 +41,7 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
     const metadata = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
     for (const field of ['dependencies', 'devDependencies']) assert.equal(Object.keys(metadata[field] || {}).length, 0);
     for (const hook of ['preinstall', 'install', 'postinstall', 'prepare']) assert.ok(!metadata.scripts[hook], hook);
-    for (const f of ['package.json', 'bin/moskills.cjs', 'moskills', 'VERSION', 'templates/managed/base.md'])
+    for (const f of ['package.json', 'bin/moskills.cjs', 'moskills', 'VERSION', 'templates/managed/base.md', 'lib/diff-report.cjs', 'lib/contracts.cjs'])
       assert.ok(pkg.files.includes(f), f);
     assert.ok(!pkg.files.some(f => /^(tasks|tests|\.git|docs\/superpowers)\//.test(f)), pkg.files.join('\n'));
   });
@@ -67,6 +67,7 @@ test('packed npm installation lifecycle uses durable project copies', async t =>
   });
   await t.test('every advertised command reaches the shell CLI', () => {
     assert.match(ok(call(['dashboard', '--help'])), /dashboard/i);
+    assert.match(ok(call(['contract', 'list'])), /diff-review/);
     const dir = project('context run');
     ok(call(['init'], dir));
     ok(call(['run-state', 'init', '--goal', 'g', '--tasks', 'one'], dir));

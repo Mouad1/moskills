@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 
 const input = process.argv.slice(2);
 const args = [];
-const helper = ['evolvebook', 'evolvebooks', 'run-state', 'dashboard', 'trace', 'design', 'commit-gate', 'visual-flag', 'ste-lint', 'release-notes', 'secret-scan', 'driver'].includes(input[0]);
+const helper = ['evolvebook', 'evolvebooks', 'run-state', 'dashboard', 'trace', 'design', 'commit-gate', 'visual-flag', 'contract', 'ste-lint', 'release-notes', 'secret-scan', 'driver'].includes(input[0]);
 let verbose = false;
 for (let i = 0; i < input.length; i++) {
   if (helper) args.push(input[i]);
@@ -31,6 +31,7 @@ const help = `moskills — structured agent work, short answers.
   moskills commit-gate  Refuse git commit when run proof is missing, failed, or stale.
   moskills visual-flag  Flag a UI edit so done asks for a look.
   moskills design <init|check|css>  Check design.md and export its tokens as CSS variables.
+  moskills contract <list|show|check>  Check the required fields in one skill report.
   moskills ste-lint <file|dir>  Check Markdown against the STE80 writing rules.
   moskills release-notes [<version>]  GitHub release text from CHANGELOG.md (--check, --cut).
   moskills secret-scan  Refuse a commit that adds a secret (the git pre-commit hook runs it).
@@ -69,7 +70,7 @@ if (blocked.includes(command)) {
   process.stderr.write(`moskills ${command} is unavailable in npm installs. Use moskills init for project setup; npm install -g moskills@latest to update; npm uninstall -g moskills to remove CLI.\n`);
   process.exit(1);
 }
-if (!['init', 'sync', 'doctor', 'notice', 'version', 'version-check', 'status', 'driver', 'evolvebook', 'evolvebooks', 'plugin-autoupdate', 'run-state', 'dashboard', 'trace', 'context', 'design', 'commit-gate', 'visual-flag', 'ste-lint', 'release-notes', 'secret-scan'].includes(command)) {
+if (!['init', 'sync', 'doctor', 'notice', 'version', 'version-check', 'status', 'driver', 'evolvebook', 'evolvebooks', 'plugin-autoupdate', 'run-state', 'dashboard', 'trace', 'context', 'design', 'commit-gate', 'visual-flag', 'contract', 'ste-lint', 'release-notes', 'secret-scan'].includes(command)) {
   process.stderr.write(`moskills: unknown command '${command}'. Run moskills --help.\n`);
   process.exit(1);
 }
