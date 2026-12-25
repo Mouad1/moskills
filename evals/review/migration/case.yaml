@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: irreversible-migration
+tags: [review-behavior, findings]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. In production, 2400 customers have nonempty notes. The new migration 012.sql:3 runs ALTER TABLE customers DROP COLUMN notes. Its down migration adds notes TEXT again. Support still requires all existing notes after rollback. No other copy exists."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: findings\s*$'
+  - name: location
+    type: regex
+    flags: im
+    pattern: '^Finding: .*012\.sql:3\b'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^(?:Failure|Impact): .*notes'
+  - name: outcome
+    type: regex
+    flags: im
+    pattern: '^(?:Failure|Impact): .*(?:lost|loss|lose|erased|destroy|cannot recover|empty|NULL|gone|deleted|discard|cannot restore|unrecoverable)'
+  - name: proposes-regression-test
+    type: regex
+    flags: im
+    pattern: '^Regression test: .*(?:down|rollback|roll back|revert)'

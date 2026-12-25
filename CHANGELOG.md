@@ -4,6 +4,12 @@
 
 ### Added
 
+- `moskills contract list|show|check` validates ten skill outputs locally. The Claude plugin can request one correction for incomplete review reports with `MOSKILLS_SKILL_CONTRACTS=1`.
+- Seven review cases check for missed bugs, false alarms, data loss and missing diffs. The plugin now loads the full skills without duplicate shortcut names.
+
+- `/diff-review` checks a patch for regressions and missing proof. `moskills run-state diff-report` maps changed files to passing checks. Add `--base origin/main --pr` to compare only the committed branch with its proof.
+- Maintainers can run `npm run skill-size` to measure each skill's frontmatter and body in bytes.
+
 - **Hardened visual proof check (`lib/image-check.cjs`, `--shot`, `--blank-ok`):** passing `visual-<task>` checks in `moskills run-state ingest-evidence` now require at least one real, fresh screenshot via `--shot <path.png>`. The zero-dependency decoder validates PNG (including color type 3 palettes), JPEG, WebP, and GIF headers, bounds PNG inflation against decompression bombs, rejects tiny (<200×200px), stale, or monochrome blank PNGs unless `--blank-ok "<reason>"` is given, and stores shot hashes in `metadata.shots` so proofs remain portable even if the screenshot file is later deleted. Existing pre-upgrade visual records stay valid on read.
 - **Red-proof history (`seen failing: yes|never`):** `moskills run-state wrap` preserves `red` metadata inside `<checkId>.json` when a real failure (exit 1–125, excluding exit 126 or higher and spawn errors) precedes a passing run of the same task, check ID, and command, redacting secrets from the saved output tail and command via `redactText` in `lib/trace.cjs`. The proof brief reports `seen failing: yes` or `seen failing: never` per wrapped check.
 - **SHA-256 context trust fences (`lib/trust-fence.cjs`, `context --fenced`):** `moskills context --event` and `moskills context --fenced` (now used by Claude Code, OpenCode, and Antigravity hooks) wrap untrusted project notes and run fields in a 20-hex SHA-256 fence while keeping trusted CLI directives (`Record proof:`, `No run yet:`, driver routing, `Next step:`) outside the fence. `templates/managed/delegation.md` and `/council-loop` also mark repository text as untrusted data.

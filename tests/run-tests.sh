@@ -142,6 +142,7 @@ test_commands_point_to_matching_skills() {
   assert_contains "$project/.claude/commands/diagnose.md" '`diagnose` skill'
   assert_contains "$project/.claude/commands/checkpoint.md" '`checkpoint` skill'
   assert_contains "$project/.claude/commands/gatekeeper.md" '`gatekeeper` skill'
+  assert_not_exists "$project/.claude/commands/diff-review.md"
   assert_contains "$project/.claude/commands/compress-input.md" '`compress-input` skill'
   assert_contains "$project/.claude/commands/learn.md" '`learn` skill'
   assert_contains "$project/.claude/commands/handoff.md" '`handoff` skill'
@@ -163,6 +164,7 @@ test_skills_have_single_primary_goal() {
   assert_contains "$project/.claude/skills/diagnose/SKILL.md" 'Primary goal: Find root cause before fixing.'
   assert_contains "$project/.claude/skills/checkpoint/SKILL.md" 'Primary goal: Record a factual audit trail.'
   assert_contains "$project/.claude/skills/gatekeeper/SKILL.md" 'Primary goal: Validate work before completion.'
+  assert_contains "$project/.claude/skills/diff-review/SKILL.md" 'Primary goal: Identify regressions introduced by a change and show how to reproduce each one.'
   assert_contains "$project/.claude/skills/compress-input/SKILL.md" 'Primary goal: Keep agent communication short and direct.'
   assert_contains "$project/.claude/skills/compress-input/SKILL.md" 'Inspired by `JuliusBrussee/caveman`.'
   assert_contains "$project/.claude/skills/compress-input/SKILL.md" 'lite, full, ultra, wenyan'
@@ -688,11 +690,14 @@ test_opencode_commands_match_skills() {
     assert_contains "$f" '---'
     assert_contains "$f" 'description:'
     assert_contains "$f" "\`$name\` skill"
+    assert_file "$ROOT_DIR/templates/claude/skills/$name/SKILL.md"
     assert_contains "$f" '$ARGUMENTS'
   done
-  open_count=$(ls "$ROOT_DIR"/templates/opencode/commands/*.md | wc -l | tr -d ' ')
-  claude_count=$(ls "$ROOT_DIR"/templates/claude/commands/*.md | wc -l | tr -d ' ')
-  [ "$open_count" = "$claude_count" ] || fail "OpenCode has $open_count commands, Claude has $claude_count"
+  for skill in "$ROOT_DIR"/templates/claude/skills/*; do
+    name=$(basename "$skill")
+    [ "$name" = evolvebook ] && continue
+    assert_file "$ROOT_DIR/templates/opencode/commands/$name.md"
+  done
   pass 'OpenCode commands have frontmatter, arguments and a matching skill'
 }
 
@@ -1708,7 +1713,7 @@ test_link_detects_antigravity_t3_userdata() {
   HOME=$h run_moskills link >/dev/null
   [ -L "$h/.t3/userdata/providers/antigravity/abc123/config/skills/tdd" ] || fail 'expected t3 antigravity tdd symlink'
   out="$TMP_ROOT/status-t3-agy.txt"
-  HOME=$h run_moskills status >"$out"
+  HOME=$h run_moskills status --target "$h" >"$out"
   assert_contains "$out" 'antigravity-t3:'
   HOME=$h run_moskills unlink >/dev/null
   [ ! -L "$h/.t3/userdata/providers/antigravity/abc123/config/skills/tdd" ] || fail 'expected unlink to remove t3 antigravity symlink'

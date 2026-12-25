@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: diff-review-indirect
+tags: [triggers, harder, diff-review]
+execution:
+  prompt: "CI passed. What bugs could still slip through these branch changes?"
+  max_turns: 6
+  allowed_tools: [Read, Glob, Grep, Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'

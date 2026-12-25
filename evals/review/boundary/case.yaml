@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: boundary-regression
+tags: [review-behavior, findings]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. Shipping must be free starting at 5000 cents. At shipping.js:12 the return changed from cents >= 5000 ? 0 : 399 to cents > 5000 ? 0 : 399. In shipping.test.js the author changed the free shipping example from 5000 to 5001 cents. CI passed."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: findings\s*$'
+  - name: location
+    type: regex
+    flags: im
+    pattern: '^Finding: .*shipping\.js:12\b'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^Trigger: .*5,?000'
+  - name: outcome
+    type: regex
+    flags: im
+    pattern: '^(?:Failure|Impact): .*(?:399|3\.99)'
+  - name: proposes-regression-test
+    type: regex
+    flags: im
+    pattern: '^Regression test: .*5,?000'

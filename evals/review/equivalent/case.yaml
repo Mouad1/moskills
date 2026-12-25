@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: equivalent-test
+tags: [review-behavior, clear]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. Only test code changes. In price.test.js:9 the two tests for inputs 4999 and 5000 become a loop over [[4999,399],[5000,0]]. Before and after, each test calls the same pure shipping(cents) and asserts strict equality to that pair’s expected fee. No other behavior changes."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: clear\s*$'
+  - name: location
+    type: regex
+    flags: i
+    pattern: '^(?![\s\S]*\bFinding:)[\s\S]*$'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^Evidence: .*5,?000'
+  - name: outcome
+    type: regex
+    flags: im
+    pattern: '^Evidence: .*4,?999'

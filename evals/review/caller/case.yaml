@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: missed-caller
+tags: [review-behavior, findings]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. price.js:8 changes total(lines) to total({lines}) and still runs lines.reduce(sum,0). The API handler now passes the object. Unchanged invoice.js:31 calls total(cart.lines), where cart.lines is a plain array of numbers. The API tests pass."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: findings\s*$'
+  - name: location
+    type: regex
+    flags: im
+    pattern: '^Finding: .*price\.js:8\b'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^(?:Trigger|Failure|Impact): .*invoice\.js'
+  - name: outcome
+    type: regex
+    flags: im
+    pattern: '^Failure: .*(?:reduce|undefined|TypeError)'
+  - name: proposes-regression-test
+    type: regex
+    flags: im
+    pattern: '^Regression test: .*(?:invoice|array|cart|\[)'
