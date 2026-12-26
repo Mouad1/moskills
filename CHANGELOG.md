@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.14.0
+
 ### Added
 
 - **One pull request for each project that is behind (`moskills fleet sync`).** Since 0.13.0, a project that tracks `.claude/` in git changes its standard only by `moskills sync` and a commit. The new command reads a list of projects, `moskills-fleet.json`, from a file or a private git repository. For each project that is behind the npm `latest` version, it syncs a clone in the cache folder and pushes `chore/moskills-sync-v<version>`. Then it opens one pull request with the CHANGELOG lines and the `doctor` result. A managed file that you edited makes the pull request a draft marked `[needs decision]`, with the diff. It never merges, never runs `init`, never pushes to a branch that exists, and runs only when the install is the npm `latest` version. `moskills fleet schedule` writes a daily systemd user timer that runs it through `npx`. Details: "Many projects: fleet sync" in `docs/install.md`; decision: `docs/specs/2026-12-20-fleet-sync-prs.md`.
