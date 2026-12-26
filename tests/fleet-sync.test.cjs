@@ -175,7 +175,7 @@ function pr(number, state, extra = {}) {
     headRepositoryOwner: { login: 'Mouad1' }, ...extra };
 }
 
-test('older project gets one pull request', t => { // MSK-045
+test('older project gets one pull request', t => { // MSK-050
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -201,7 +201,7 @@ test('older project gets one pull request', t => { // MSK-045
   assert.doesNotMatch(body, new RegExp(fx.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
-test('open pull request', t => { // MSK-046
+test('open pull request', t => { // MSK-051
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -213,7 +213,7 @@ test('open pull request', t => { // MSK-046
   assert.equal(creates(fx).length, 0);
 });
 
-test('declined pull request', t => { // MSK-047
+test('declined pull request', t => { // MSK-052
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -236,7 +236,7 @@ test('merged pull request and fork pull request', t => {
   assert.match(r.stdout, /pull request #\d+: v/, 'a pull request from a fork does not count');
 });
 
-test('no write outside the cache', t => { // MSK-048
+test('no write outside the cache', t => { // MSK-053
   const fx = fixture(t);
   const { src } = remote(fx, 'Mouad1/demo');
   fs.appendFileSync(path.join(src, 'README.md'), 'work in progress\n');
@@ -250,7 +250,7 @@ test('no write outside the cache', t => { // MSK-048
   assert.equal(snapshot(src), beforeSrc);
 });
 
-test('gh allowed list', t => { // MSK-049
+test('gh allowed list', t => { // MSK-054
   const fx = fixture(t);
   remote(fx, 'Mouad1/demo', { prepare: src => fs.appendFileSync(path.join(src, '.claude/standard/base.md'), '\nLocal rule.\n') });
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -262,7 +262,7 @@ test('gh allowed list', t => { // MSK-049
   for (const a of ghCalls(fx)) assert.ok(allowed.has(`${a[0]} ${a[1]}`), a.join(' '));
 });
 
-test('kept file gives needs decision', t => { // MSK-050
+test('kept file gives needs decision', t => { // MSK-055
   const fx = fixture(t);
   remote(fx, 'Mouad1/demo', {
     prepare: src => {
@@ -290,7 +290,7 @@ test('kept file gives needs decision', t => { // MSK-050
   assert.match(body, /ships no template/);
 });
 
-test('draft refused', t => { // MSK-051
+test('draft refused', t => { // MSK-056
   const fx = fixture(t);
   remote(fx, 'Mouad1/demo', { prepare: src => fs.appendFileSync(path.join(src, '.claude/standard/base.md'), '\nLocal rule.\n') });
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -307,7 +307,7 @@ test('draft refused', t => { // MSK-051
   assert.match(r.stdout, /pull request #1: v.*needs decision/);
 });
 
-test('sync off', t => { // MSK-052
+test('sync off', t => { // MSK-057
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo', sync: false }]);
@@ -318,7 +318,7 @@ test('sync off', t => { // MSK-052
   assert.equal(creates(fx).length, 0);
 });
 
-test('path entry', t => { // MSK-053
+test('path entry', t => { // MSK-058
   const fx = fixture(t);
   const { src } = remote(fx, 'Mouad1/demo');
   fs.appendFileSync(path.join(src, 'README.md'), 'work in progress\n');
@@ -331,7 +331,7 @@ test('path entry', t => { // MSK-053
   assert.equal(snapshot(src), before);
 });
 
-test('install not the latest', t => { // MSK-054
+test('install not the latest', t => { // MSK-059
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -345,7 +345,7 @@ test('install not the latest', t => { // MSK-054
   assert.equal(ghCalls(fx).length, 0);
 });
 
-test('latest unreadable', t => { // MSK-055
+test('latest unreadable', t => { // MSK-060
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -355,7 +355,7 @@ test('latest unreadable', t => { // MSK-055
   assert.equal(remoteRef(fx, bare), null);
 });
 
-test('one error, others continue', t => { // MSK-056
+test('one error, others continue', t => { // MSK-061
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/missing' }, { repo: 'Mouad1/demo' }]);
@@ -377,7 +377,7 @@ test('bad entries are reported and the next entry runs', t => {
   assert.match(r.stdout, /Mouad1\/demo\s+pull request #1/);
 });
 
-test('killed run leaves no block', t => { // MSK-057
+test('killed run leaves no block', t => { // MSK-062
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -394,7 +394,7 @@ test('killed run leaves no block', t => { // MSK-057
 
 const hasFlock = run('sh', ['-c', 'command -v flock']).status === 0;
 
-test('live lock', { skip: !hasFlock && 'no flock' }, async t => { // MSK-058
+test('live lock', { skip: !hasFlock && 'no flock' }, async t => { // MSK-063
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -408,7 +408,7 @@ test('live lock', { skip: !hasFlock && 'no flock' }, async t => { // MSK-058
   assert.equal(remoteRef(fx, bare), null);
 });
 
-test('stale lock', { skip: !hasFlock && 'no flock' }, async t => { // MSK-059
+test('stale lock', { skip: !hasFlock && 'no flock' }, async t => { // MSK-064
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -422,7 +422,7 @@ test('stale lock', { skip: !hasFlock && 'no flock' }, async t => { // MSK-059
   assert.ok(remoteRef(fx, bare));
 });
 
-test('dry run', t => { // MSK-060
+test('dry run', t => { // MSK-065
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -436,7 +436,7 @@ test('dry run', t => { // MSK-060
   assert.deepEqual(objects(['-C', workClone(fx, 'Mouad1/demo')]), objects(['--git-dir', bare]));
 });
 
-test('no gh', t => { // MSK-061
+test('no gh', t => { // MSK-066
   const fx = fixture(t);
   remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -459,7 +459,7 @@ test('no gh', t => { // MSK-061
   assert.match(r2.stderr, /gh auth login/);
 });
 
-test('create-only push', t => { // MSK-062
+test('create-only push', t => { // MSK-067
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   const { pushCreateOnly } = require(FLEET);
@@ -487,7 +487,7 @@ test('branch without pull request', t => {
   assert.equal(creates(fx).length, 0);
 });
 
-test('unsafe path', t => { // MSK-063
+test('unsafe path', t => { // MSK-068
   const fx = fixture(t);
   const sentinel = path.join(fx.dir, 'sentinel.txt');
   fs.writeFileSync(sentinel, 'keep me\n');
@@ -513,7 +513,7 @@ test('unsafe path', t => { // MSK-063
   assert.equal(remoteRef(fx, c.bare), null);
 });
 
-test('record not updated', t => { // MSK-064
+test('record not updated', t => { // MSK-069
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -544,7 +544,7 @@ test('secret in a kept file stays out of the body', t => {
   assert.doesNotMatch(body, /AKIA/);
 });
 
-test('schedule writes the timer', t => { // MSK-065
+test('schedule writes the timer', t => { // MSK-070
   const fx = fixture(t);
   const unitDir = path.join(fx.dir, 'systemd');
   const r = fleet(fx, ['schedule', '--registry', 'https://github.com/Mouad1/fleet.git'],
@@ -594,7 +594,7 @@ test('registry from a git URL', t => {
 
 // ---------- council round 3 ----------
 
-test('manifest line through a link', t => { // MSK-063
+test('manifest line through a link', t => { // MSK-068
   const fx = fixture(t);
   const outside = path.join(fx.dir, 'outside');
   fs.mkdirSync(outside);
@@ -615,7 +615,7 @@ test('manifest line through a link', t => { // MSK-063
   assert.equal(remoteRef(fx, bare), null);
 });
 
-test('schedule runs no shell', t => { // MSK-065
+test('schedule runs no shell', t => { // MSK-070
   const fx = fixture(t);
   const unitDir = path.join(fx.dir, 'systemd');
   const env = { MOSKILLS_SYSTEMD_DIR: unitDir, MOSKILLS_NO_SYSTEMCTL: '1' };
@@ -644,7 +644,7 @@ test('an option without its value is refused', t => {
   assert.equal(creates(fx).length, 0);
 });
 
-test('a link in the cache is refused', t => { // MSK-048
+test('a link in the cache is refused', t => { // MSK-053
   const fx = fixture(t);
   remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -716,7 +716,7 @@ function noFlockPath(fx) {
   return noFlock;
 }
 
-test('lock folder without an owner', t => { // MSK-058
+test('lock folder without an owner', t => { // MSK-063
   const fx = fixture(t);
   const { bare } = remote(fx, 'Mouad1/demo');
   registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -751,7 +751,7 @@ test('time limit stops the helpers of sync', t => {
 
 for (const withFlock of [true, false]) {
   const name = `a run killed during sync blocks the next run nowhere (${withFlock ? 'flock' : 'lock folder'})`;
-  test(name, { skip: withFlock && !hasFlock && 'no flock' }, async t => { // MSK-057
+  test(name, { skip: withFlock && !hasFlock && 'no flock' }, async t => { // MSK-062
     const fx = fixture(t);
     const { bare } = remote(fx, 'Mouad1/demo');
     registry(fx, [{ repo: 'Mouad1/demo' }]);
@@ -771,7 +771,7 @@ for (const withFlock of [true, false]) {
     assert.equal(git(wc, ['worktree', 'list'], fx.env).split('\n').length, 2, 'the killed run left its worktree');
     let r = sync(fx, [], extra);
     if (!withFlock) {
-      // The lock folder is never taken over (MSK-058): the run names it, a person removes it.
+      // The lock folder is never taken over (MSK-063): the run names it, a person removes it.
       assert.equal(r.status, 1, r.stderr + r.stdout);
       const m = /stale lock: remove (\S+)/.exec(r.stderr);
       assert.ok(m, r.stderr);

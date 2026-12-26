@@ -7,6 +7,53 @@ session that has only the moskills plugin loaded, then checks which skill was
 called (or that none was). Evals load no `CLAUDE.md`, so they measure the skill
 descriptions alone.
 
+## Diff review and skill size
+
+On 2026-12-25, before adding `diff-review`, neither review case invoked it. After adding it, both cases passed all three runs.
+The completion question stayed quiet on all three runs. This measures routing only.
+
+### Review behavior
+
+The [seven supplied patches](../evals/review/) isolate review quality by explicitly invoking the skill.
+Separate trigger cases use ordinary requests. The inline case catches requests that include all the code in the prompt.
+
+On 2026-12-25, Claude Code 2.1.357 passed 12 of 12 routing runs and 21 of 21 behavioral runs.
+The first baseline produced no structured verdict in seven runs.
+The plugin had loaded a same-name shortcut. Registering the full skill exposed its report instructions.
+
+| Case group | Expected result | Passed |
+| --- | --- | --- |
+| Shipping boundary, unchanged caller, irreversible migration | Locate the regression, trace its effect and propose a test | 9/9 |
+| Equivalent test rewrite, safe parameter rename | Explain why behavior stays the same | 6/6 |
+| Zero changes, missing patch | Distinguish `empty` from `unavailable` | 6/6 |
+
+Run the following commands in a source checkout. The live evaluations use the local Claude account.
+Use a fresh output directory for each run. The score command reads local traces retained by `--keep-temp`.
+
+```sh
+claude plugin eval . --tag diff-review --ablation none --runs 3 --no-publish
+claude plugin eval . --tag review-behavior --ablation none --runs 3 --no-publish --keep-temp --output-dir evals/results/review
+npm run score-reviews -- evals/results/review/aggregate-result.json
+```
+
+The scorer checks each final reply against the same contract as the CLI. It also requires all case graders to pass.
+It counts missing findings on seeded patches and unexpected findings on harmless patches separately.
+A wrong location or weak explanation can fail a grader even when the verdict matches.
+These small fixtures check specific behaviors. They cannot establish accuracy across real repositories.
+The scorer exits 1 on failed cases and 2 for an incomplete suite or unreadable traces. Keep the traces private.
+
+### Skill size
+
+```sh
+npm run skill-size
+npm run --silent skill-size -- --json
+npm run skill-size -- --max-frontmatter 9000
+```
+
+Run these commands from a source checkout. The size report reads the plugin manifest and counts UTF-8 bytes in each SKILL.md.
+It separates frontmatter from the body. Host prompts, references, tokenizer differences and tool output fall outside this measurement.
+The optional limit applies to total frontmatter. Exceeding it exits 1. Invalid arguments exit 2.
+
 ## Results
 
 Claude Code 2.1.326, model `claude-opus-5-5`, plugin 0.9.3, 3 runs per case.

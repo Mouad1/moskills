@@ -1,18 +1,21 @@
 flowchart LR
-  START(["New feature"]) --> P["/preview<br/>vague idea → spec"]
-  P --> A["/align-intent<br/>agree on the goal"]
+  START(["New feature"]) --> P["/preview<br/>idea → spec · product checks"]
+  P --> A["/align-intent<br/>goal · must-not-break rule"]
   A --> EB{"a book<br/>matches?"}
   EB -- "yes" --> U["/evolvebook use<br/>brief · plan · repeat check"]
   EB -- "no" --> S
   U --> S["/system-map<br/>safe change boundary"]
-  S --> C["Coding<br/>/tdd or /diagnose<br/>+ /checkpoint"]
-  C --> G["/gatekeeper<br/>Passing · Failing · Unknown<br/>Human Check"]
+  S --> C["Coding<br/>/tdd (red → green proof)<br/>+ /checkpoint"]
+  C --> G["/gatekeeper<br/>Proof brief · --shot visual<br/>Human Check"]
   G --> D["/project-dna<br/>replayable record"]
   D --> DONE(["Done"])
   C -. "correction or root cause" .-> L["/learn"]
   C -. "session must stop" .-> H["/handoff"]
+  T["Context hook<br/>SHA-256 trust fence"] -. "untrusted data vs directives" .-> C
 
   classDef ms fill:#eef3ff,stroke:#3b5bdb,color:#1b1b1b
   classDef eb fill:#eaf6ec,stroke:#2e7d32,color:#1b1b1b
+  classDef sec fill:#fff3bf,stroke:#e67700,color:#1b1b1b
   class P,A,S,C,G,D,L,H ms
   class EB,U eb
+  class T sec

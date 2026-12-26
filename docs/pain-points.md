@@ -17,6 +17,10 @@ moskills maps specific agent failures to small commands with one job each.
 | `/learn` | The same mistake, correction, or preference keeps coming back instead of being reused. | One imperative rule in `tasks/lessons.md`, promoted to `CLAUDE.md` (project or personal) once it repeats. |
 | `/handoff` | Another agent or future session needs to continue, but the useful context is mixed into a long transcript. | A compact handoff with goal, decisions, changed files, blockers, verification, and next actions. |
 | Optional Git hook | Conflict markers or risky placeholder text reach staged files because final checks were skipped. | `agent-guard.sh` blocks selected staged-file hazards before commit. |
+| Visual proof (`--shot`) | An agent claims it checked the UI with no screenshot, an old screenshot, or a blank crash screen. | `lib/image-check.cjs` rejects missing, stale, blank, transparent, or fake images while keeping proof portable via `metadata.shots`. |
+| Red-first proof (`run-state wrap`) | A trivial check like `true` turns a task green without proving the test ever caught the missing code. | `run-state wrap` tracks prior real failures (`seen failing: yes` or `never`) and scrubs secrets from saved failure output. |
+| SHA-256 trust fence (`context --fenced`) | Untrusted `STATE.md` or `run.json` text from a cloned repo sits next to trusted instructions in the prompt. | Context hooks wrap project data inside a unique 20-hex SHA-256 fence while keeping validated CLI directives outside. |
+| Strict CLI & skill lint | Mistyped CLI flags succeed silently, and shipped docs or skills can drift from flags or hide unsafe text. | `run-state-cli.cjs` rejects unknown flags before mutating state, and `lib/skill-lint.cjs` validates shipped docs and skills on every test run. |
 
 Use the commands together for full lifecycle coverage:
 

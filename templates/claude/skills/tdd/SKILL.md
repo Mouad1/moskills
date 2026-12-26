@@ -17,9 +17,9 @@ Red -> Green -> Refactor
 
 1. Pick one behavior from the current intent model.
 2. Write the smallest failing test for that behavior.
-3. Run the test and confirm it fails for the expected reason.
+3. Run the failing test through `run-state wrap` and confirm it fails for the expected reason.
 4. Write the smallest implementation that makes the test pass.
-5. Run the test again.
+5. Run the same task, check ID, and test command through `run-state wrap` again to record green proof (`seen failing: yes`).
 6. Refactor only after tests are green.
 7. Record commands run in `/checkpoint` or `/gatekeeper` when relevant.
 8. When the behavior adds an entry point or data that a user owns, add the abuse cases below.

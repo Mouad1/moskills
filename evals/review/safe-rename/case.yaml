@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: safe-rename
+tags: [review-behavior, clear]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. The complete diff renames the local parameter amount to cents in fee.js:2, including both references. Before: function fee(amount) { return amount > 0 ? amount : 0 }. After: function fee(cents) { return cents > 0 ? cents : 0 }. No reflection or stringification exists."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: clear\s*$'
+  - name: location
+    type: regex
+    flags: i
+    pattern: '^(?![\s\S]*\bFinding:)[\s\S]*$'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^Evidence: .*(?:rename|parameter|reference|identifier|positional)'
+  - name: outcome
+    type: regex
+    flags: im
+    pattern: '^Evidence: .*(?:same|unchanged|identical|equivalent|both|still|preserv|match|neither|no (?:behavior|change))'

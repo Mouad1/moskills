@@ -286,7 +286,7 @@ Test first, in a new file `tests/fleet-sync.test.cjs`, added to `npm test`. The 
 
 ## Rules
 
-Rules MSK-045 to MSK-066 in `docs/rules.md`, state `accepted` (owner: "take council and then build", 2026-12-20).
+Rules MSK-050 to MSK-071 in `docs/rules.md`, state `accepted` (owner: "take council and then build", 2026-12-20).
 
 ## Calls made by the author
 

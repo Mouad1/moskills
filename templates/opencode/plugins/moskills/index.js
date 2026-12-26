@@ -294,7 +294,7 @@ export default {
       if (seen.size > 100) seen.delete(seen.values().next().value)
 
       if (process.env.MOSKILLS_NO_CONTEXT !== "1") {
-        const context = run(ctx, ["context"], undefined)
+        const context = run(ctx, ["context", "--fenced"], undefined)
         if (context.ok && context.stdout.trim()) {
           event.system.push({ type: "text", text: context.stdout.trim() })
           appendTrace(projectDir(ctx), {

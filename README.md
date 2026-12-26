@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Mouad1/moskills/actions/workflows/npm-checks.yml/badge.svg?branch=main)](https://github.com/Mouad1/moskills/actions/workflows/npm-checks.yml)
 [![npm](https://img.shields.io/npm/v/moskills)](https://www.npmjs.com/package/moskills)
-[![trigger evals](https://img.shields.io/badge/trigger%20evals-51%20cases-brightgreen)](docs/evals.md)
+[![trigger evals](https://img.shields.io/badge/trigger%20evals-63%20cases-brightgreen)](docs/evals.md)
 
 Rules, skills and hooks that make an AI coding agent agree on the work, prove each step, and stop before it says "done".
 
@@ -13,6 +13,19 @@ Rules, skills and hooks that make an AI coding agent agree on the work, prove ea
 It works as a Claude Code plugin. OpenCode V2 gets native commands and a plugin. Codex, Antigravity and other agents use the CLI.
 
 ![How a task moves through moskills, and what starts each skill](docs/diagrams/moskills-flow.png)
+
+## Before and after: what actually happens
+
+Each guard stops a real way AI coding sessions break down.
+
+| Guard | Before | After |
+|---|---|---|
+| **Visual proof (`--shot`)** | An agent claims it checked the UI with no image, an old image, or a blank crash screen. | The gate rejects missing, stale, blank, transparent, or fake images. moskills saves only the image hash, so proof stays portable. |
+| **Red-first test proof** | An agent runs a trivial check like `true`, and every task still looks green. | `run-state wrap` tracks prior real failures and prints `seen failing: yes` or `never`. It also scrubs secrets before saving. |
+| **SHA-256 trust fence** | Cloned `STATE.md` or `run.json` files mix hidden orders into the same prompt block as trusted commands. | Context hooks lock project text inside a unique SHA-256 fence across Claude Code, OpenCode, and Antigravity. Trusted commands stay outside. |
+| **Strict CLI and skill lint** | A flag typo like `--autocomplete` exits zero without finishing the task, and docs drift from code. | Unknown flags fail before changing state and suggest the closest flag. Automated lint checks shipped skills and docs for drift and hidden hazards. |
+| **Finished-product spec check** | Project specs cover the happy path only and miss reload, empty states, retries, or setup errors. | `/preview` and the independent builder check those five edge cases and require one "Must not break" rule before coding. |
+| **Git commit gate** | Code changes after a test runs, and stale work reaches Git. | The Git pre-commit hook checks staged files against recorded proof and blocks the commit until checks pass again. |
 
 ## Install
 
@@ -50,14 +63,15 @@ Run `init` once per project. Then ask the agent: "Build this feature" or "Fix th
 
 | Starts | Skill | What it does |
 |---|---|---|
-| Always on (hooks) | Context | Puts the scope and the next step into every prompt and after compaction. |
+| Always on (hooks) | Context | Puts the scope (SHA-256 fenced as data) and the next step into every prompt and after compaction. |
 | Always on (hooks) | Commit gate | Refuses `git commit` when a proof is missing, failed or stale. |
 | Always on (hooks) | Version notice | Says at session start when a newer moskills exists. |
-| Always on (hooks) | Visual flag | Marks a task after a UI edit. A screenshot or your look is then required. |
+| Always on (hooks) | Visual flag | Marks a task after a UI edit. A verified `--shot` screenshot or your look is then required. |
 | Agent picks it | `/preview` | Turns a vague idea into a spec and a one-page PRD that you approve. |
 | Agent picks it | `/align-intent` | Fixes the goal, scope, success criteria and rule IDs before code. |
 | Agent picks it | `/tdd` | Writes a failing test, then the code, and records the proof. |
 | Agent picks it | `/diagnose` | Reproduces a bug and finds the root cause before any fix. |
+| Agent picks it | `/diff-review` | Finds regressions in a patch and shows which changed files match current proof. |
 | Agent picks it | `/gatekeeper` | Answers "is it done?" with the checks: Finished or Still not done. |
 | Agent picks it | `/handoff` | Saves the exact next step so the next session can continue. |
 | Agent picks it | `/checkpoint` | Records progress, evidence and blockers after a milestone. |
@@ -76,6 +90,36 @@ Run `init` once per project. Then ask the agent: "Build this feature" or "Fix th
 "Agent picks it" means the agent starts the skill from your words or from the situation. A slash command starts any skill directly. The [trigger evals](docs/evals.md) test each "Agent picks it" skill on a direct request and an indirect request.
 
 Note on `/council-loop`: how the agent reaches the other providers depends on the host. Some hosts have a delegate tool for other models, and other hosts use each provider's CLI. The report says how many providers took part.
+
+## Review a change
+
+Ask "What bugs could still slip through this diff?" The agent checks callers, removed tests and failure paths.
+Each finding gives a location, an input and a regression test.
+
+To inspect the evidence directly, run one of these commands from the project root.
+
+```sh
+# Local edits, including staged and untracked files
+moskills run-state diff-report
+
+# Only commits on this branch since it split from origin/main
+moskills run-state diff-report --base origin/main --pr
+```
+
+The [report](docs/command-reference.md#diff-review) lists missing proof even when the run passed.
+It works offline. Check that the local target ref is current before sharing the report.
+
+## Check a skill report
+
+Run `moskills contract list` to see the ten supported skills. Check a single report with the following commands.
+
+```sh
+moskills contract show diff-review
+moskills contract check diff-review review.md --json
+```
+
+The [output contract](docs/command-reference.md#skill-output-contracts) catches missing evidence fields and incomplete findings.
+A valid report can still describe a failure. The [Claude review check](docs/hosts.md#claude-code-review-check) is optional.
 
 ## Scenario 1: a new project without a UI
 

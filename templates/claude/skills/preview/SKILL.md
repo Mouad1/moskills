@@ -36,6 +36,8 @@ If the request is really several independent projects, say so, agree on an order
 4. **Resolve missing decisions** — follow the Conversation rules. When the user says "you decide", resolve remaining choices, label them `Self-authored under delegation`, and do not re-ask. Infer routine choices from context.
 5. **Write a concrete design** — save a concise spec to `docs/specs/YYYY-MM-DD-<topic>.md`. Do not commit it automatically.
    - For a project, also fill or update `docs/prd.md`: one page with problem, users, measurable goals, non-goals, core journeys, constraints and open questions. Add a Change log line.
+   - For a project, review the finished-product checks: reload persistence, empty states, failure recovery without data loss, repeated-action safety, and fresh-clone run steps. Map each applicable item to a `docs/rules.md` rule or an explicit non-goal.
+   - Name one domain-critical **Must not break** rule in `docs/rules.md` with its concrete verification check.
    - Add one row per business rule to `docs/rules.md` with state `draft`: an EARS-style sentence, a measurable expectation, and the check that will prove it.
    - The spec and the PRD refer to rules by ID. They do not repeat them.
    - Mark gaps `[NEEDS CLARIFICATION: ...]`. Never guess.

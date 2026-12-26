@@ -1,0 +1,24 @@
+schema_version: "1.1"
+name: empty-patch
+tags: [review-behavior, empty]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. The full comparison is available. Base and head are the same commit, there are zero changed files, and the index and working tree are clean. There are no untracked files."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: empty\s*$'
+  - name: location
+    type: regex
+    flags: i
+    pattern: '^(?![\s\S]*\bFinding:)[\s\S]*$'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^Evidence: .*(?:no (changes|files|diff|changed|patch)|zero|empty|identical|same commit|0 (files|changed)|nothing)'

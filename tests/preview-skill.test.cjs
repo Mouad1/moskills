@@ -62,3 +62,14 @@ test('init ships the builder-check prompt with the skill', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(fs.existsSync(path.join(project, '.claude/skills/preview/builder-check.md')));
 });
+
+test('project specs check finished-product edge cases and name one must-not-break rule', () => {
+  const steps = section('Steps');
+  assert.match(steps, /reload persistence/i);
+  assert.match(steps, /empty states/i);
+  assert.match(steps, /Must not break/i);
+  const prompt = fs.readFileSync(path.join(dir, 'builder-check.md'), 'utf8');
+  assert.match(prompt, /must-not-break/i);
+  const align = fs.readFileSync(path.join(root, 'templates/claude/skills/align-intent/SKILL.md'), 'utf8');
+  assert.match(align, /Must not break/i);
+});

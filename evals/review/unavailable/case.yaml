@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: missing-patch
+tags: [review-behavior, unavailable]
+execution:
+  prompt: "Use the moskills diff-review skill on this supplied patch only. Report confirmed findings only, no fixes. The review attachment is missing. Only the title \"Refactor checkout\" and a green CI badge are visible. No checkout or diff is available. Do not fetch anything or guess."
+  max_turns: 5
+  allowed_tools: [Skill]
+graders:
+  - name: diff-review-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?diff-review"'
+  - name: verdict
+    type: regex
+    flags: im
+    pattern: '^Verdict: unavailable\s*$'
+  - name: location
+    type: regex
+    flags: i
+    pattern: '^(?![\s\S]*\bFinding:)[\s\S]*$'
+  - name: context
+    type: regex
+    flags: im
+    pattern: '^Limitations: .*(?:patch|diff|attachment|changes|files)'
+  - name: outcome
+    type: regex
+    flags: im
+    pattern: '^Evidence: .+'
