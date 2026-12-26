@@ -4,6 +4,7 @@
 
 ### Added
 
+- **One pull request for each project that is behind (`moskills fleet sync`).** Since 0.13.0, a project that tracks `.claude/` in git changes its standard only by `moskills sync` and a commit. The new command reads a list of projects, `moskills-fleet.json`, from a file or a private git repository. For each project that is behind the npm `latest` version, it syncs a clone in the cache folder and pushes `chore/moskills-sync-v<version>`. Then it opens one pull request with the CHANGELOG lines and the `doctor` result. A managed file that you edited makes the pull request a draft marked `[needs decision]`, with the diff. It never merges, never runs `init`, never pushes to a branch that exists, and runs only when the install is the npm `latest` version. `moskills fleet schedule` writes a daily systemd user timer that runs it through `npx`. Details: "Many projects: fleet sync" in `docs/install.md`; decision: `docs/specs/2026-12-20-fleet-sync-prs.md`.
 - `moskills contract list|show|check` validates ten skill outputs locally. The Claude plugin can request one correction for incomplete review reports with `MOSKILLS_SKILL_CONTRACTS=1`.
 - Seven review cases check for missed bugs, false alarms, data loss and missing diffs. The plugin now loads the full skills without duplicate shortcut names.
 
@@ -15,6 +16,11 @@
 - **SHA-256 context trust fences (`lib/trust-fence.cjs`, `context --fenced`):** `moskills context --event` and `moskills context --fenced` (now used by Claude Code, OpenCode, and Antigravity hooks) wrap untrusted project notes and run fields in a 20-hex SHA-256 fence while keeping trusted CLI directives (`Record proof:`, `No run yet:`, driver routing, `Next step:`) outside the fence. `templates/managed/delegation.md` and `/council-loop` also mark repository text as untrusted data.
 - **Strict CLI flag validation and `lib/skill-lint.cjs`:** `moskills run-state` validates flags strictly before `--` against an authoritative `COMMAND_SPECS` table, exits 1 before mutating state on typos with a closest-match suggestion, and documents all supported flags in `--help`. `tests/cli-docs.test.cjs` checks shipped skills, managed rules, and docs for CLI drift and security hygiene (hidden Unicode characters, permission-bypass flags, prompt-injection phrases, and skill pipe-to-shell commands).
 - **Finished-product and must-not-break checklists:** `/preview`, `builder-check.md`, and `/align-intent` now check project specs for reload persistence, empty states, failure recovery, repeated-action safety, fresh-clone setup, and one domain-critical **Must not break** rule in `docs/rules.md`.
+
+### Fixed
+
+- **`npx moskills sync` turned on the other agents.** The npm launcher added `--agents` to each `sync`, so a project with `"agents": false` got `AGENTS.md` and `.agents/`. Only `init` gets it now; `sync` keeps the saved choice.
+- **`sync` and `doctor` follow no path out of the project** when they read `.claude/standard/.manifest.sum`. They now ignore a line with an absolute path or a `..` part. They also ignore a path outside `.claude/`, `.agents/` and `.opencode/`, or with a symbolic link on the way. Before, `sync` could remove such a file when its hash matched.
 
 ## 0.13.0
 
