@@ -21,6 +21,7 @@ Read existing project instructions and constraints before implementation. Ask on
 - `tasks/lessons.md`: preventive rules from prior corrections and confirmed causes.
 - `docs/prd.md`: why the product exists, for whom, measurable goals, non-goals.
 - `docs/rules.md`: business rules with measurable expectations and the checks that prove them.
+- `docs/roadmap.md`: when present, the ordered steps, the state of each one, and what comes next.
 - Existing manifests, scripts, and architecture documentation: actual stack, commands, and boundaries.
 
 Create or update documentation only when needed for the task. Preserve project-owned instructions outside the managed imports when syncing moskills.

@@ -107,6 +107,9 @@ Commands:
   design     <init|check|css> [args]       One design file (design.md): check tokens,
                                             contrast and screens; export CSS variables.
                                             Run: moskills design help
+  roadmap    <init|check|draw> [args]      The steps of the product in one table
+                                            (docs/roadmap.md): check, and draw a picture.
+                                            Run: moskills roadmap help
   contract <list|show|check> [args]         Check the required fields in one skill report.
   ste-lint [--warn] [--avoid <t>=<use>] <file|dir>...
                                             STE80 writing rules (docs/ste80.md) for
@@ -1968,6 +1971,7 @@ case "$CMD" in
     command -v node >/dev/null 2>&1 || exit 0
     exec node "$SCRIPT_DIR/lib/visual-flag.cjs" "$@" ;;
   design) exec node "$SCRIPT_DIR/lib/design-system.cjs" "$@" ;;
+  roadmap) exec node "$SCRIPT_DIR/lib/roadmap.cjs" "$@" ;;
   dashboard) exec node "$SCRIPT_DIR/lib/panel-host-cli.cjs" "$@" ;;
   trace)
     command -v node >/dev/null 2>&1 || exit 0

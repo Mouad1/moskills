@@ -54,6 +54,15 @@ The driver is the skill pack that does the work of the stages. The project sets 
 - Code and a rule disagree: stop, show the mismatch, and propose the fix to the code or the rule; never silently edit an accepted rule. Changing an accepted rule's meaning makes it `draft` until the user approves it.
 - Quick tasks touch neither file; small changes touch only the rule lines they affect.
 
+### Roadmap
+
+When the work has several steps or more than one session, keep one roadmap: the step table in `docs/roadmap.md`. Start it with `moskills roadmap init`. Skip it for a quick task. If the file is a roadmap in prose, ask the user before you change it.
+
+- Each step has a state: `done`, `building`, `partly`, `todo` or `waiting`. It names the next action, the steps it needs, and the rule IDs that prove it.
+- When a step changes, change its row. Then run `moskills roadmap draw` and `moskills roadmap check`.
+- Set `done` only when each rule of the step has a check and the user approved the result.
+- When the user asks how far the work is, show the picture `docs/roadmap.svg` and name the next step.
+
 ```mermaid
 flowchart LR
   Idea --> |/preview| Spec

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **One roadmap that a tool checks and draws (`moskills roadmap init|check|draw`).** `docs/roadmap.md` holds one table with the steps of the product: state, next action, the steps that come first, and the rules that prove it. `draw` makes a coloured picture, `docs/roadmap.svg`, and a short overview. `check` exits 1 when a step is `done` but one of its rules has no check, when a step needs an unfinished step, or when the picture is old. The standard and `/checkpoint` now tell the agent to keep the table current. No project gets the file by itself, and an existing roadmap in prose stays as it is. Decision: `docs/specs/2026-12-28-roadmap.md`.
+
 ## 0.14.0
 
 ### Added

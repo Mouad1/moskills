@@ -40,6 +40,18 @@ Rules:
 - Decompose multi-subsystem scope before speccing.
 - Next step after approval is always `/align-intent`.
 
+## Roadmap
+
+Purpose: show the whole product in one table (`docs/roadmap.md`): each step, its state, and what comes next.
+
+| Command | What it does |
+| --- | --- |
+| `moskills roadmap init` | Write a `docs/roadmap.md` skeleton (never overwrites) |
+| `moskills roadmap draw` | Update the overview in the file and the coloured picture `docs/roadmap.svg` |
+| `moskills roadmap check [--json]` | Exit 1 when a `done` step has a rule without a check, when a step needs an unfinished step, or when the picture is old |
+
+The states are `done`, `building`, `partly`, `todo` and `waiting`. Use `--file <path>` for another Markdown file. Decision and limits: `docs/specs/2026-12-28-roadmap.md`.
+
 ## /design-system
 
 Purpose: keep one design file (`design.md`) that every screen and component follows, checked by a tool and turned into code values.
@@ -682,6 +694,7 @@ Run-State & Evidence Engine (verifiable progress; SHA-256 hashes detect changes 
 | `moskills run-state rules [--json] [--print]` | Show each rule's proof status (proven, stale, failing, unproven, draft, retired) across all runs and rewrite the Proof status block in `docs/rules.md` (`--print` leaves the file alone) |
 | `moskills run-state done --id <id> [--json]` | Print the proof brief and exit 0 only when every task has current proof and acceptance still holds, and every UI task has visual proof; otherwise list what is missing. Current proof is not a re-run. With `init --rules` or linked rules, it also refuses while a rule is missing from `docs/rules.md`, still draft, retired, or proven by no task. Proof paths are relative to the project; an older absolute path is rewritten when the file hashes still match |
 | `moskills run-state list [--json]` | List every run (module) with progress and done state |
+| `moskills roadmap <init\|check\|draw>` | The steps of the product in one table; see [Roadmap](#roadmap) |
 | `moskills design <init\|check\|css>` | One checked design file; see [/design-system](#design-system) |
 | `moskills run-state notes [--id <id>] [--print]` | Refresh the Run proof block for the active run (`--print` shows the `--id` run without writing). Other run commands refresh that same block |
 | `moskills run-state dashboard --id <id> [--port <n>]` | Open the local dashboard (default port 4040) |
