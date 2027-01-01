@@ -1,7 +1,7 @@
 'use strict';
 // Plain routing lines: which skill pack does each stage of work.
 // 1. At session start, when superpowers is installed next to moskills.
-// 2. In the managed block of the project CLAUDE.md (init and sync write it).
+// 2. In the managed blocks of CLAUDE.md and AGENTS.md (init and sync write them).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -107,9 +107,9 @@ test('a folder without the standard gets nothing', () => {
   assert.equal(driver.routing(plain, home([MS, SP])), '');
 });
 
-test('init writes the routing line inside the managed block of CLAUDE.md', () => {
+test('init --agents writes the same routing line inside both managed blocks', () => {
   const p = dir('fresh');
-  const r = run(['init', '--target', p, '--no-hooks'], home([MS]));
+  const r = run(['init', '--agents', '--target', p, '--no-hooks'], home([MS]));
   assert.equal(r.status, 0, r.stderr);
   const text = fs.readFileSync(path.join(p, 'CLAUDE.md'), 'utf8');
   const block = text.slice(text.indexOf('moskills:begin'), text.indexOf('moskills:end'));
@@ -117,16 +117,29 @@ test('init writes the routing line inside the managed block of CLAUDE.md', () =>
   assert.match(block, /`"driver"` in `\.moskills\.json`/);
   assert.match(block, /also when another skill pack says to use its own skills first/);
   assert.match(block, /@\.claude\/standard\/base\.md/);
+  const agents = fs.readFileSync(path.join(p, 'AGENTS.md'), 'utf8');
+  const agentBlock = agents.slice(agents.indexOf('moskills:begin'), agents.indexOf('moskills:end'));
+  assert.deepEqual(agentBlock.match(/^Skill routing:.*$/gm), block.match(/^Skill routing:.*$/gm));
 });
 
-test('sync adds the routing line to a project installed before it existed, once', () => {
+test('sync restores one routing line in each older file and keeps local rules and driver', () => {
   const p = dir('older');
   const h = home([MS]);
-  assert.equal(run(['init', '--target', p, '--no-hooks'], h).status, 0);
-  const file = path.join(p, 'CLAUDE.md');
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter((l) => !l.startsWith('Skill routing:')).join('\n'));
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Skill routing:/);
+  const files = ['CLAUDE.md', 'AGENTS.md'].map((name) => path.join(p, name));
+  for (const file of files) write(file, '# Local rules\n');
+  assert.equal(run(['init', '--agents', '--target', p, '--no-hooks'], h).status, 0);
+  driver.set(p, 'ask');
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8').replace(/^Skill routing:.*\n/gm, '');
+    fs.writeFileSync(file, text);
+    assert.doesNotMatch(text, /Skill routing:/);
+  }
   assert.equal(run(['sync', '--target', p], h).status, 0);
   assert.equal(run(['sync', '--target', p], h).status, 0);
-  assert.equal(fs.readFileSync(file, 'utf8').match(/Skill routing:/g).length, 1);
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.equal((text.match(/^Skill routing:/gm) || []).length, 1, file);
+    assert.ok(text.startsWith('# Local rules\n'));
+  }
+  assert.equal(driver.read(p), 'ask');
 });
