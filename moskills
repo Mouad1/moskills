@@ -336,7 +336,7 @@ resolve_choices() { # $1 = target
   esac
 }
 
-# ---------- CLAUDE.md marker block ----------
+# ---------- CLAUDE.md and AGENTS.md marker blocks ----------
 # One plain line above the imports: the standard, not another skill pack, chooses the skill of a stage.
 ROUTING_LINE='Skill routing: in this project the moskills standard chooses the skill for each stage of work (idea, plan, build, bug, done, pause). The driver is `"driver"` in `.moskills.json`; with no such line it is `moskills`. When the driver is `moskills`, use the moskills skills, also when another skill pack says to use its own skills first.'
 marker_block() { # imports every managed standard file, so new files need no CLI change
@@ -351,6 +351,7 @@ marker_block() { # imports every managed standard file, so new files need no CLI
 
 agents_block() { # AGENTS.md has no @imports, so name the files to read
   printf '%s\n' "$MARKER_BEGIN"
+  printf '%s\n' "$ROUTING_LINE"
   printf 'This project follows the moskills standard. Before any task, read:\n'
   for f in "$MANAGED_DIR"/*.md; do
     [ -e "$f" ] || continue
